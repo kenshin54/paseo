@@ -134,6 +134,18 @@ function hostLifecycleEquals(left: HostLifecycle, right: HostLifecycle): boolean
 function dedupeHostConnections(connections: HostConnection[]): HostConnection[] {
   const next: HostConnection[] = [];
   for (const connection of connections) {
+    const matchingIdIndex = next.findIndex((existing) => existing.id === connection.id);
+    if (matchingIdIndex !== -1) {
+      const existing = next[matchingIdIndex];
+      next[matchingIdIndex] =
+        existing?.type === "directTcp" &&
+        connection.type === "directTcp" &&
+        existing.password &&
+        !connection.password
+          ? { ...connection, password: existing.password }
+          : connection;
+      continue;
+    }
     if (next.some((existing) => hostConnectionEquals(existing, connection))) {
       continue;
     }

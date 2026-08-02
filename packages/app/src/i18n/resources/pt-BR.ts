@@ -1977,6 +1977,13 @@ export const ptBR: TranslationResources = {
         removeErrorTitle: "Erro",
         removeErrorMessage: "Não foi possível remover a conexão",
         timeout: "Timeout",
+        passwordTitle: "Host password",
+        passwordMessage: "Enter the Paseo password for {{name}}. It stays in this browser.",
+        passwordAuthenticate: "Authenticate",
+        passwordUpdate: "Update password",
+        passwordSave: "Save password",
+        passwordError: "Could not authenticate. Check the password and try again.",
+        managedTitle: "Fleet-managed host",
       },
       pairDevices: {
         title: "Parear dispositivos",

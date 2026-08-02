@@ -1993,6 +1993,13 @@ export const es: TranslationResources = {
         removeErrorTitle: "Error",
         removeErrorMessage: "No se puede eliminar la conexión",
         timeout: "Se acabó el tiempo",
+        passwordTitle: "Host password",
+        passwordMessage: "Enter the Paseo password for {{name}}. It stays in this browser.",
+        passwordAuthenticate: "Authenticate",
+        passwordUpdate: "Update password",
+        passwordSave: "Save password",
+        passwordError: "Could not authenticate. Check the password and try again.",
+        managedTitle: "Fleet-managed host",
       },
       pairDevices: {
         title: "Emparejar dispositivos",

@@ -3,6 +3,7 @@ import {
   normalizeStoredHostProfile,
   orderHostsLocalFirst,
   resolveActiveHostServerId,
+  upsertHostConnectionInProfiles,
   type HostProfile,
 } from "./host-connection";
 
@@ -113,6 +114,44 @@ describe("normalizeStoredHostProfile", () => {
       useTls: true,
       daemonPublicKeyB64: "pubkey",
     });
+  });
+});
+
+describe("upsertHostConnectionInProfiles", () => {
+  it("keeps a saved password when the same endpoint is refreshed without one", () => {
+    const existing: HostProfile = {
+      ...makeHost("srv_remote"),
+      connections: [
+        {
+          id: "direct:remote.test:443",
+          type: "directTcp",
+          endpoint: "remote.test:443",
+          useTls: true,
+          password: "saved-password",
+        },
+      ],
+      preferredConnectionId: "direct:remote.test:443",
+    };
+    const profiles = upsertHostConnectionInProfiles({
+      profiles: [existing],
+      serverId: "srv_remote",
+      connection: {
+        id: "direct:remote.test:443",
+        type: "directTcp",
+        endpoint: "remote.test:443",
+        useTls: true,
+      },
+    });
+
+    expect(profiles[0]?.connections).toEqual([
+      {
+        id: "direct:remote.test:443",
+        type: "directTcp",
+        endpoint: "remote.test:443",
+        useTls: true,
+        password: "saved-password",
+      },
+    ]);
   });
 });
 

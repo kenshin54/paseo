@@ -2912,6 +2912,36 @@ describe("HostRuntimeStore", () => {
     store.syncHosts([]);
   });
 
+  it("rejects an unexpected server id before changing the host registry", async () => {
+    const connection: HostConnection = {
+      id: "direct:stale:6767",
+      type: "directTcp",
+      endpoint: "stale:6767",
+    };
+    const probeClient = makeConnectedProbeClient(5);
+    const store = new HostRuntimeStore({
+      deps: {
+        createClient: () => new FakeDaemonClient() as unknown as DaemonClient,
+        connectToDaemon: async () => ({
+          client: probeClient as unknown as DaemonClient,
+          serverId: "srv_rebuilt",
+          hostname: "rebuilt",
+        }),
+        getClientId: async () => "cid_test_runtime",
+      },
+    });
+
+    await expect(
+      store.probeAndUpsertConnection({
+        connection,
+        expectedServerId: "srv_manifest",
+      }),
+    ).rejects.toThrow("Expected Paseo server srv_manifest");
+
+    expect(store.getHosts()).toEqual([]);
+    expect(probeClient.isDisposed()).toBe(true);
+  });
+
   it("probeAndUpsertConnection replaces a matching placeholder host with the real server id", async () => {
     const connection: HostConnection = {
       id: "direct:lan:6767",

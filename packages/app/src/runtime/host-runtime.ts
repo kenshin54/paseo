@@ -55,6 +55,7 @@ import { resolveComposerAttachmentSubmitFormat } from "@/composer/attachments/su
 import { encodeImages } from "@/utils/encode-images";
 import { DirectorySync, type RefreshAgentDirectoryResult } from "@/runtime/directory-sync";
 import { ReplicaCache } from "@/runtime/replica-cache";
+import { parseFleetManifest, reconcileFleetHosts } from "@/runtime/fleet-manifest";
 
 export type HostRuntimeConnectionStatus = "idle" | "connecting" | "online" | "offline" | "error";
 export type HostRegistryStatus = "loading" | "ready";
@@ -233,7 +234,11 @@ type HostRuntimeConnectionMachineState =
     };
 
 type HostRuntimeConnectionMachineEvent =
-  | { type: "select_connection"; connectionId: string; connection: ActiveConnection }
+  | {
+      type: "select_connection";
+      connectionId: string;
+      connection: ActiveConnection;
+    }
   | { type: "client_state"; state: ConnectionState; lastError: string | null }
   | { type: "connect_failed"; message: string }
   | { type: "no_connections" }
@@ -796,7 +801,9 @@ export class HostRuntimeController {
       if (!this.isCurrentProbeRequest(requestVersion)) {
         return;
       }
-      this.updateSnapshot({ probeByConnectionId: new Map(probeByConnectionId) });
+      this.updateSnapshot({
+        probeByConnectionId: new Map(probeByConnectionId),
+      });
     };
 
     const maybeActivateFirstAvailable = async (
@@ -970,7 +977,9 @@ export class HostRuntimeController {
               return;
             }
 
-            const rttMs = await connectedClient.measureLatency({ timeoutMs: 5000 });
+            const rttMs = await connectedClient.measureLatency({
+              timeoutMs: 5000,
+            });
             if (!this.isCurrentProbeRequest(requestVersion)) {
               return;
             }
@@ -1134,7 +1143,10 @@ export class HostRuntimeController {
     if (this.snapshot.hasEverLoadedAgentDirectory) return {};
     const tag = this.connectionMachineState.tag;
     if (tag === "connecting" || tag === "online") {
-      return { agentDirectoryStatus: "initial_loading", agentDirectoryError: null };
+      return {
+        agentDirectoryStatus: "initial_loading",
+        agentDirectoryError: null,
+      };
     }
     if (tag === "error") {
       return {
@@ -1162,7 +1174,10 @@ export class HostRuntimeController {
     }
     const requestVersion = ++this.switchRequestVersion;
 
-    const clientId = await this.resolveClientIdForSwitch({ existingClient, requestVersion });
+    const clientId = await this.resolveClientIdForSwitch({
+      existingClient,
+      requestVersion,
+    });
     if (clientId === null) return;
 
     if (!this.isSwitchStillValid(requestVersion, expectedProbeVersion)) {
@@ -1197,7 +1212,11 @@ export class HostRuntimeController {
 
     this.activeClient = client;
     this.unsubscribeClientHandlers =
-      this.deps.mountClientHandlers?.({ client, host: this.host, connection }) ?? null;
+      this.deps.mountClientHandlers?.({
+        client,
+        host: this.host,
+        connection,
+      }) ?? null;
     this.applyConnectionEvent({
       type: "select_connection",
       connectionId: connection.id,
@@ -1269,10 +1288,12 @@ export class HostRuntimeController {
 }
 
 const REGISTRY_STORAGE_KEY = "@paseo:daemon-registry";
+const FLEET_MANAGED_HOSTS_STORAGE_KEY = "@paseo:fleet-managed-hosts";
 const LOCALHOST_FALLBACK_ENDPOINT = "localhost:6767";
 const DEFAULT_LOCALHOST_BOOTSTRAP_TIMEOUT_MS = 2500;
 const E2E_STORAGE_KEY = "@paseo:e2e";
 const INITIAL_DAEMON_CONNECTION_HINT_GLOBAL_KEY = "__PASEO_INITIAL_DAEMON_CONNECTION__";
+const FLEET_MANIFEST_URL_GLOBAL_KEY = "__PASEO_FLEET_MANIFEST_URL__";
 
 export interface InitialDaemonConnectionHint {
   listen: string;
@@ -1302,6 +1323,15 @@ export function readInitialDaemonConnectionHint(input?: {
     listen,
     useTls: value.useTls === true,
   };
+}
+
+export function readFleetManifestUrl(input?: { isWebRuntime?: boolean }): string | null {
+  const isWebRuntime = input?.isWebRuntime ?? isWeb;
+  if (!isWebRuntime || typeof globalThis === "undefined") {
+    return null;
+  }
+  const value = (globalThis as Record<string, unknown>)[FLEET_MANIFEST_URL_GLOBAL_KEY];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 function readConfiguredLocalDaemonOverride(): string | null {
@@ -1348,6 +1378,7 @@ export class HostRuntimeStore {
   private hostRegistryLoaded = false;
   private hosts: HostProfile[] = [];
   private hostRegistryStatus: HostRegistryStatus = "loading";
+  private fleetManagedServerIds = new Set<string>();
   private deps: HostRuntimeControllerDeps;
   private lastConnectionStatusByServer = new Map<string, HostRuntimeConnectionStatus>();
   private directoryBootstrapInFlight = new Map<string, Promise<void>>();
@@ -1389,6 +1420,10 @@ export class HostRuntimeStore {
     return this.hostRegistryLoaded;
   }
 
+  isFleetManagedHost(serverId: string): boolean {
+    return this.fleetManagedServerIds.has(serverId);
+  }
+
   boot(): void {
     if (this.bootStarted) {
       return;
@@ -1401,6 +1436,12 @@ export class HostRuntimeStore {
     const override = readConfiguredLocalDaemonOverride();
     await this.loadFromStorage();
     this.markHostRegistryLoaded();
+
+    const fleetManifestUrl = readFleetManifestUrl();
+    if (fleetManifestUrl) {
+      await this.reconcileFleetManifest(fleetManifestUrl);
+      return;
+    }
 
     let isE2E: string | null = null;
     try {
@@ -1463,6 +1504,51 @@ export class HostRuntimeStore {
       if (shouldPersistHosts) {
         void this.persistHosts();
       }
+    }
+    try {
+      const storedManagedIds = await this.storage.getItem(FLEET_MANAGED_HOSTS_STORAGE_KEY);
+      if (storedManagedIds) {
+        const parsedManagedIds = JSON.parse(storedManagedIds) as unknown;
+        if (Array.isArray(parsedManagedIds)) {
+          this.fleetManagedServerIds = new Set(
+            parsedManagedIds.filter((value): value is string => typeof value === "string"),
+          );
+        }
+      }
+    } catch (error) {
+      console.error("[HostRuntime] Failed to load fleet-managed host ids", error);
+    }
+  }
+
+  private async reconcileFleetManifest(url: string): Promise<void> {
+    try {
+      const response = await fetch(url, {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const manifest = parseFleetManifest(await response.json());
+      const reconciled = reconcileFleetHosts({
+        profiles: this.hosts,
+        previousManagedServerIds: this.fleetManagedServerIds,
+        manifest,
+      });
+      this.fleetManagedServerIds = new Set(reconciled.managedServerIds);
+      this.setHostsAndSync(reconciled.profiles);
+      await Promise.all([
+        this.persistHosts(),
+        this.storage.setItem(
+          FLEET_MANAGED_HOSTS_STORAGE_KEY,
+          JSON.stringify(reconciled.managedServerIds),
+        ),
+      ]);
+    } catch (error) {
+      console.error("[HostRuntime] Failed to reconcile Paseo fleet manifest", {
+        url,
+        error,
+      });
     }
   }
 
@@ -1621,7 +1707,11 @@ export class HostRuntimeStore {
 
     this.hosts = this.hosts.map((host) =>
       host.serverId === oldServerId
-        ? { ...host, serverId: newServerId, updatedAt: new Date().toISOString() }
+        ? {
+            ...host,
+            serverId: newServerId,
+            updatedAt: new Date().toISOString(),
+          }
         : host,
     );
     this.emitHostList();
@@ -1657,7 +1747,12 @@ export class HostRuntimeStore {
     connection: HostConnection;
     label?: string;
     timeoutMs?: number;
-  }): Promise<{ profile: HostProfile; serverId: string; hostname: string | null }> {
+    expectedServerId?: string;
+  }): Promise<{
+    profile: HostProfile;
+    serverId: string;
+    hostname: string | null;
+  }> {
     if (input.connection.type === "relay") {
       throw new Error("Cannot probe a relay connection without a server id.");
     }
@@ -1675,6 +1770,12 @@ export class HostRuntimeStore {
       connection: input.connection,
       ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
     });
+    if (input.expectedServerId && serverId !== input.expectedServerId) {
+      await client.close().catch(() => undefined);
+      throw new Error(
+        `Expected Paseo server ${input.expectedServerId}, but the endpoint returned ${serverId}.`,
+      );
+    }
     const profile = await this.upsertHostConnection({
       serverId,
       label: input.label ?? hostname ?? undefined,
@@ -1689,11 +1790,17 @@ export class HostRuntimeStore {
     useTls?: boolean;
     password?: string;
     label?: string;
-  }): Promise<{ profile: HostProfile; serverId: string; hostname: string | null }> {
+    expectedServerId?: string;
+  }): Promise<{
+    profile: HostProfile;
+    serverId: string;
+    hostname: string | null;
+  }> {
     const endpoint = normalizeHostPort(input.endpoint);
     const password = input.password?.trim();
     return this.probeAndUpsertConnection({
       label: input.label,
+      expectedServerId: input.expectedServerId,
       connection: {
         id: `direct:${endpoint}`,
         type: "directTcp",
@@ -1791,12 +1898,18 @@ export class HostRuntimeStore {
   }
 
   async removeHost(serverId: string): Promise<void> {
+    if (this.isFleetManagedHost(serverId)) {
+      throw new Error("Fleet-managed hosts cannot be removed from this browser.");
+    }
     const remaining = this.hosts.filter((daemon) => daemon.serverId !== serverId);
     this.setHostsAndSync(remaining);
     await this.persistHosts();
   }
 
   async removeConnection(serverId: string, connectionId: string): Promise<void> {
+    if (this.isFleetManagedHost(serverId)) {
+      throw new Error("Fleet-managed host connections cannot be removed from this browser.");
+    }
     const now = new Date().toISOString();
     const next = this.hosts
       .map((daemon) => {
@@ -2394,6 +2507,15 @@ export function useHostRegistryLoaded(): boolean {
   );
 }
 
+export function useIsFleetManagedHost(serverId: string): boolean {
+  const store = getHostRuntimeStore();
+  return useSyncExternalStore(
+    (onStoreChange) => store.subscribeHostList(onStoreChange),
+    () => store.isFleetManagedHost(serverId),
+    () => store.isFleetManagedHost(serverId),
+  );
+}
+
 export interface HostMutations {
   upsertDirectConnection: (input: {
     serverId: string;
@@ -2407,7 +2529,12 @@ export interface HostMutations {
     useTls?: boolean;
     password?: string;
     label?: string;
-  }) => Promise<{ profile: HostProfile; serverId: string; hostname: string | null }>;
+    expectedServerId?: string;
+  }) => Promise<{
+    profile: HostProfile;
+    serverId: string;
+    hostname: string | null;
+  }>;
   upsertRelayConnection: (input: {
     serverId: string;
     relayEndpoint: string;
