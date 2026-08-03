@@ -28,14 +28,15 @@ function stateStyle(state: FleetHostUsage["state"]) {
 }
 
 function FleetSessionDetail({ serverId }: { serverId: string }) {
-  const agents = useSessionStore(
-    useCallback(
-      (state) => {
-        const map = state.sessions[serverId]?.agents;
-        return map ? [...map.values()].filter((agent) => !agent.archivedAt) : [];
-      },
-      [serverId],
-    ),
+  // Select the store's own Map, then derive. Returning a freshly built array from
+  // the selector gives useSyncExternalStore a new snapshot every render, which
+  // re-renders without bound (React #185).
+  const agentMap = useSessionStore(
+    useCallback((state) => state.sessions[serverId]?.agents, [serverId]),
+  );
+  const agents = useMemo(
+    () => (agentMap ? [...agentMap.values()].filter((agent) => !agent.archivedAt) : []),
+    [agentMap],
   );
 
   if (agents.length === 0) {

@@ -15,6 +15,7 @@ import {
 import type { ProviderUsageListPayload } from "@/provider-usage/types";
 import { rollupFleetUsage, selectAvailableProvider, selectWindow } from "./rollup";
 import { countSessions, EMPTY_SESSION_COUNTS, type SessionCounts } from "./session-counts";
+import { selectHostAgentMaps, selectProviderUsageSupport } from "./selectors";
 import {
   FIVE_HOUR_WINDOW_ID,
   WEEKLY_WINDOW_ID,
@@ -42,27 +43,23 @@ export function useFleetUsage(options: UseFleetUsageOptions = {}): FleetUsageRes
   const serverIds = useMemo(() => profiles.map((profile) => profile.serverId), [profiles]);
   const statuses = useHostRuntimeConnectionStatuses(serverIds);
   const queryClient = useQueryClient();
-  const serverIdKey = serverIds.join(",");
 
   const supportById = useSessionStore(
-    useShallow((state) => {
-      const map: Record<string, boolean> = {};
-      for (const serverId of serverIdKey ? serverIdKey.split(",") : []) {
-        map[serverId] = state.sessions[serverId]?.serverInfo?.features?.providerUsageList === true;
-      }
-      return map;
-    }),
+    useShallow((state) => selectProviderUsageSupport(state, serverIds)),
   );
 
-  const sessionCounts = useSessionStore(
-    useShallow((state) => {
-      const map: Record<string, SessionCounts> = {};
-      for (const serverId of serverIdKey ? serverIdKey.split(",") : []) {
-        map[serverId] = countSessions(state.sessions[serverId]?.agents?.values());
-      }
-      return map;
-    }),
-  );
+  // The selector returns the store's own agent Maps; counting happens here.
+  // Counting inside the selector mints a fresh object per host per call, which
+  // useShallow can never match, and the app re-renders without bound (React #185).
+  const agentMaps = useSessionStore(useShallow((state) => selectHostAgentMaps(state, serverIds)));
+
+  const sessionCounts = useMemo(() => {
+    const map: Record<string, SessionCounts> = {};
+    for (const serverId of serverIds) {
+      map[serverId] = countSessions(agentMaps[serverId]?.values());
+    }
+    return map;
+  }, [agentMaps, serverIds]);
 
   const results = useFetchQueries<ProviderUsageListPayload>(
     profiles.map((profile) => {
