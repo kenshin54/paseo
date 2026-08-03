@@ -2516,6 +2516,25 @@ export function useIsFleetManagedHost(serverId: string): boolean {
   );
 }
 
+/**
+ * Hosts registered from the fleet manifest. Falls back to every known host when no
+ * manifest is in play (local dev, desktop), so the fleet views are never empty there.
+ */
+export function useFleetManagedHosts(): HostProfile[] {
+  const hosts = useHosts();
+  const store = getHostRuntimeStore();
+  const managedKey = useSyncExternalStore(
+    (onStoreChange) => store.subscribeHostList(onStoreChange),
+    () => hosts.filter((host) => store.isFleetManagedHost(host.serverId)).length,
+    () => hosts.filter((host) => store.isFleetManagedHost(host.serverId)).length,
+  );
+  return useMemo(() => {
+    void managedKey;
+    const managed = hosts.filter((host) => store.isFleetManagedHost(host.serverId));
+    return managed.length > 0 ? managed : hosts;
+  }, [hosts, managedKey, store]);
+}
+
 export interface HostMutations {
   upsertDirectConnection: (input: {
     serverId: string;
