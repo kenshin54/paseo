@@ -226,3 +226,27 @@ describe("resolveActiveHostServerId", () => {
     ).toBe("srv_local");
   });
 });
+
+describe("normalizeStoredHostProfile owner", () => {
+  const stored = (extra: Record<string, unknown>) => ({
+    serverId: "srv_a",
+    label: "paseo-worker-01",
+    connections: [
+      { id: "direct:a.test:443", type: "directTcp", endpoint: "a.test:443", useTls: true },
+    ],
+    preferredConnectionId: "direct:a.test:443",
+    ...extra,
+  });
+
+  it("preserves owner across a reload", () => {
+    expect(normalizeStoredHostProfile(stored({ owner: "jialin@meetquinn.ai" }))?.owner).toBe(
+      "jialin@meetquinn.ai",
+    );
+  });
+
+  it("omits a missing, blank, or non-string owner", () => {
+    expect(normalizeStoredHostProfile(stored({}))?.owner).toBeUndefined();
+    expect(normalizeStoredHostProfile(stored({ owner: "  " }))?.owner).toBeUndefined();
+    expect(normalizeStoredHostProfile(stored({ owner: 42 }))?.owner).toBeUndefined();
+  });
+});

@@ -121,3 +121,46 @@ describe("reconcileFleetHosts", () => {
     ).toMatchObject({ password: "pw" });
   });
 });
+
+describe("fleet manifest owner", () => {
+  const manifest = (extra: Record<string, unknown>) => ({
+    version: 1,
+    hosts: [
+      {
+        serverId: "srv_a",
+        label: "paseo-worker-01",
+        endpoint: "a.gadder.live:443",
+        useTls: true,
+        ...extra,
+      },
+    ],
+  });
+
+  it("parses owner when present", () => {
+    expect(parseFleetManifest(manifest({ owner: "jialin@meetquinn.ai" })).hosts[0].owner).toBe(
+      "jialin@meetquinn.ai",
+    );
+  });
+
+  it("omits owner when absent", () => {
+    expect(parseFleetManifest(manifest({})).hosts[0].owner).toBeUndefined();
+  });
+
+  it("omits owner when empty or blank", () => {
+    expect(parseFleetManifest(manifest({ owner: "   " })).hosts[0].owner).toBeUndefined();
+  });
+
+  it("ignores a non-string owner rather than throwing", () => {
+    expect(parseFleetManifest(manifest({ owner: 42 })).hosts[0].owner).toBeUndefined();
+  });
+
+  it("carries owner onto the reconciled profile", () => {
+    const { profiles } = reconcileFleetHosts({
+      profiles: [],
+      previousManagedServerIds: [],
+      manifest: parseFleetManifest(manifest({ owner: "bo@lunapark.com" })),
+      now: "2026-08-03T00:00:00.000Z",
+    });
+    expect(profiles[0].owner).toBe("bo@lunapark.com");
+  });
+});

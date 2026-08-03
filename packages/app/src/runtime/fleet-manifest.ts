@@ -4,6 +4,7 @@ import type { DirectTcpHostConnection, HostProfile } from "@/types/host-connecti
 export interface FleetManifestHost {
   serverId: string;
   label: string;
+  owner?: string;
   endpoint: string;
   useTls: boolean;
 }
@@ -35,6 +36,7 @@ export function parseFleetManifest(value: unknown): FleetManifest {
     const endpoint = normalizeHostPort(
       typeof entry.endpoint === "string" ? entry.endpoint.trim() : "",
     );
+    const owner = typeof entry.owner === "string" ? entry.owner.trim() : "";
     if (!serverId || !label || entry.useTls !== true) {
       throw new Error("Invalid Paseo fleet host fields");
     }
@@ -43,7 +45,7 @@ export function parseFleetManifest(value: unknown): FleetManifest {
     }
     seenServerIds.add(serverId);
     seenEndpoints.add(endpoint);
-    return { serverId, label, endpoint, useTls: true };
+    return { serverId, label, endpoint, useTls: true, ...(owner ? { owner } : {}) };
   });
 
   return {
@@ -108,6 +110,7 @@ export function reconcileFleetHosts(input: {
     const nextProfile: HostProfile = {
       serverId: manifestHost.serverId,
       label: manifestHost.label,
+      ...(manifestHost.owner ? { owner: manifestHost.owner } : {}),
       lifecycle: previous?.lifecycle ?? {},
       connections: [...retainedConnections, fleetConnection],
       preferredConnectionId: fleetConnection.id,

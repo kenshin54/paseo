@@ -40,6 +40,7 @@ export type HostLifecycle = Record<string, never>;
 export interface HostProfile {
   serverId: string;
   label: string;
+  owner?: string;
   lifecycle: HostLifecycle;
   connections: HostConnection[];
   preferredConnectionId: string | null;
@@ -381,9 +382,12 @@ export function normalizeStoredHostProfile(entry: unknown): HostProfile | null {
       ? record.preferredConnectionId
       : (connections[0]?.id ?? null);
 
+  const owner = typeof record.owner === "string" ? record.owner.trim() : "";
+
   return {
     serverId,
     label,
+    ...(owner ? { owner } : {}),
     lifecycle: defaultLifecycle(),
     connections,
     preferredConnectionId,
