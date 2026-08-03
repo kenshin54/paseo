@@ -1,0 +1,67 @@
+import type {
+  ProviderUsage,
+  ProviderUsageTone,
+  ProviderUsageWindow,
+} from "@getpaseo/protocol/messages";
+import type { FleetHostUsage, FleetUsageRollup } from "./types";
+
+export const AT_RISK_PCT = 80;
+
+const PREFERRED_PROVIDER_ID = "claude";
+
+/**
+ * A live worker returns every known provider, most with status "unavailable" and no
+ * windows. Only "available" providers carry quota, so everything else is dropped.
+ */
+export function selectAvailableProvider(providers: ProviderUsage[]): ProviderUsage | null {
+  const available = providers.filter((entry) => entry.status === "available");
+  if (available.length === 0) return null;
+  return available.find((entry) => entry.providerId === PREFERRED_PROVIDER_ID) ?? available[0];
+}
+
+/** Select strictly by id: workers also return weekly_model_* windows in arbitrary order. */
+export function selectWindow(
+  provider: ProviderUsage | null,
+  id: string,
+): ProviderUsageWindow | null {
+  return provider?.windows.find((entry) => entry.id === id) ?? null;
+}
+
+export function isAtRisk(window: ProviderUsageWindow | null): boolean {
+  if (!window) return false;
+  if (window.tone === "danger" || window.tone === "warning") return true;
+  if (window.tone) return false;
+  return typeof window.usedPct === "number" && window.usedPct >= AT_RISK_PCT;
+}
+
+/**
+ * A host counts as reporting only when it actually produced a five-hour percentage.
+ * Anything else is "not reporting" so a silent fleet can never render as healthy.
+ */
+function isReporting(host: FleetHostUsage): boolean {
+  if (host.state !== "ok" && host.state !== "partial") return false;
+  return typeof host.fiveHour?.usedPct === "number";
+}
+
+export function rollupFleetUsage(hosts: FleetHostUsage[]): FleetUsageRollup {
+  const reporting = hosts.filter(isReporting);
+
+  let worst: FleetHostUsage | null = null;
+  for (const host of reporting) {
+    const pct = host.fiveHour?.usedPct ?? 0;
+    if (!worst || pct > (worst.fiveHour?.usedPct ?? 0)) worst = host;
+  }
+
+  const worstTone: ProviderUsageTone = worst?.fiveHour?.tone ?? "default";
+
+  return {
+    worstPct: worst?.fiveHour?.usedPct ?? null,
+    worstTone,
+    worstHostLabel: worst?.label ?? null,
+    worstResetsAt: worst?.fiveHour?.resetsAt ?? null,
+    atRiskCount: reporting.filter((host) => isAtRisk(host.fiveHour)).length,
+    reportingCount: reporting.length,
+    notReportingCount: hosts.length - reporting.length,
+    totalCount: hosts.length,
+  };
+}
