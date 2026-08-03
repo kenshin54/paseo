@@ -24,6 +24,8 @@ export interface FleetHostUsage {
 }
 
 export interface FleetUsageRollup {
+  /** Mean 5-hour usage across reporting workers; null when none are reporting. */
+  avgPct: number | null;
   worstPct: number | null;
   worstTone: ProviderUsageTone;
   worstHostLabel: string | null;

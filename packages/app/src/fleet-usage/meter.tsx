@@ -31,7 +31,9 @@ export function FleetUsageMeter() {
     router.push("/fleet-usage");
   }, [router]);
 
-  const fillWidth = rollup.worstPct === null ? 0 : Math.min(100, Math.max(0, rollup.worstPct));
+  // Bar tracks the average, but keeps the worst worker's tone: a fleet averaging 5%
+  // with one worker at 100% should not render calmly green.
+  const fillWidth = rollup.avgPct === null ? 0 : Math.min(100, Math.max(0, rollup.avgPct));
   const fillStyle = useMemo<StyleProp<ViewStyle>>(
     () => [styles.fill, fillToneStyle(rollup.worstTone, label.muted), { width: `${fillWidth}%` }],
     [fillWidth, label.muted, rollup.worstTone],

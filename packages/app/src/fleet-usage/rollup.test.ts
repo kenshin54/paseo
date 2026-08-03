@@ -162,8 +162,44 @@ describe("rollupFleetUsage", () => {
     expect(result.notReportingCount).toBe(1);
   });
 
+  it("averages five-hour usage across reporting workers", () => {
+    const result = rollupFleetUsage([
+      host({ serverId: "a", fiveHour: win({ usedPct: 10 }) }),
+      host({ serverId: "b", fiveHour: win({ usedPct: 20 }) }),
+      host({ serverId: "c", fiveHour: win({ usedPct: 30 }) }),
+    ]);
+    expect(result.avgPct).toBe(20);
+  });
+
+  it("excludes non-reporting workers from the average rather than counting them as zero", () => {
+    const result = rollupFleetUsage([
+      host({ serverId: "a", fiveHour: win({ usedPct: 40 }) }),
+      host({ serverId: "b", state: "offline", provider: null, fiveHour: null, weekly: null }),
+      host({ serverId: "c", state: "error", provider: null, fiveHour: null, weekly: null }),
+    ]);
+    expect(result.avgPct).toBe(40);
+  });
+
+  it("returns a null average when nothing reports", () => {
+    const result = rollupFleetUsage([
+      host({ serverId: "a", state: "offline", provider: null, fiveHour: null, weekly: null }),
+    ]);
+    expect(result.avgPct).toBeNull();
+  });
+
+  it("keeps the average distinct from the worst worker", () => {
+    const result = rollupFleetUsage([
+      host({ serverId: "a", fiveHour: win({ usedPct: 0 }) }),
+      host({ serverId: "b", fiveHour: win({ usedPct: 100, tone: "danger" }) }),
+    ]);
+    expect(result.avgPct).toBe(50);
+    expect(result.worstPct).toBe(100);
+    expect(result.atRiskCount).toBe(1);
+  });
+
   it("returns the empty rollup for an empty fleet", () => {
     const result = rollupFleetUsage([]);
+    expect(result.avgPct).toBeNull();
     expect(result.worstPct).toBeNull();
     expect(result.totalCount).toBe(0);
     expect(result.notReportingCount).toBe(0);

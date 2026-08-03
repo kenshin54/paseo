@@ -54,7 +54,15 @@ export function rollupFleetUsage(hosts: FleetHostUsage[]): FleetUsageRollup {
 
   const worstTone: ProviderUsageTone = worst?.fiveHour?.tone ?? "default";
 
+  // Averaged over reporting workers only. Counting an offline worker as 0% would
+  // drag the average down and make a half-dark fleet look calm.
+  const avgPct =
+    reporting.length === 0
+      ? null
+      : reporting.reduce((sum, host) => sum + (host.fiveHour?.usedPct ?? 0), 0) / reporting.length;
+
   return {
+    avgPct,
     worstPct: worst?.fiveHour?.usedPct ?? null,
     worstTone,
     worstHostLabel: worst?.label ?? null,
