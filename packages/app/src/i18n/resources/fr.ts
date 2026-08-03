@@ -917,6 +917,7 @@ export const fr: TranslationResources = {
     },
     actions: {
       addProject: "Ajouter un projet",
+      fleetUsage: "Fleet quota",
       newWorkspace: "Nouvel espace de travail",
       hosts: "Hôtes",
       home: "Maison",

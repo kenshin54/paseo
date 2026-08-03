@@ -909,6 +909,7 @@ export const ru: TranslationResources = {
     },
     actions: {
       addProject: "Добавить проект",
+      fleetUsage: "Fleet quota",
       newWorkspace: "Новое рабочее пространство",
       hosts: "Хосты",
       home: "Дом",

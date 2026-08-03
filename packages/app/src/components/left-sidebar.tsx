@@ -49,6 +49,7 @@ import type { StatusGroup } from "@/hooks/sidebar-status-view-model";
 import { type SidebarGroupMode, useSidebarViewStore } from "@/stores/sidebar-view-store";
 import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
 import { useHosts } from "@/runtime/host-runtime";
+import { FleetUsageMeter } from "@/fleet-usage/meter";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { useWorkspace } from "@/stores/session-store-hooks";
 import { usePanelStore } from "@/stores/panel-store";
@@ -553,6 +554,7 @@ function SidebarFooter({
 
   return (
     <View style={styles.sidebarFooter}>
+      <FleetUsageMeter />
       <FooterAddProjectButton
         onPress={handleOpenProject}
         label={labels.addProject}

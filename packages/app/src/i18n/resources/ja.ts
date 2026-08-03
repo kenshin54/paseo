@@ -898,6 +898,7 @@ export const ja: TranslationResources = {
     },
     actions: {
       addProject: "プロジェクトを追加",
+      fleetUsage: "Fleet quota",
       newWorkspace: "新しいワークスペース",
       hosts: "ホスト",
       home: "ホーム",

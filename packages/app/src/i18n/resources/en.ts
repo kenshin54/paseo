@@ -897,6 +897,7 @@ export const en = {
     },
     actions: {
       addProject: "Add project",
+      fleetUsage: "Fleet quota",
       newWorkspace: "New workspace",
       hosts: "Hosts",
       home: "Home",

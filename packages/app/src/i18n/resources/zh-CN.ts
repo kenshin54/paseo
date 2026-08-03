@@ -879,6 +879,7 @@ export const zhCN: TranslationResources = {
     },
     actions: {
       addProject: "添加 project",
+      fleetUsage: "Fleet quota",
       newWorkspace: "新建工作区",
       hosts: "Hosts",
       home: "首页",

@@ -887,6 +887,7 @@ export const ar: TranslationResources = {
     },
     actions: {
       addProject: "إضافة مشروع",
+      fleetUsage: "Fleet quota",
       newWorkspace: "مساحة عمل جديدة",
       hosts: "المضيفون",
       home: "بيت",

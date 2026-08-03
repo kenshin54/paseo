@@ -909,6 +909,7 @@ export const ptBR: TranslationResources = {
     },
     actions: {
       addProject: "Adicionar projeto",
+      fleetUsage: "Fleet quota",
       newWorkspace: "Novo workspace",
       hosts: "Hosts",
       home: "Início",
