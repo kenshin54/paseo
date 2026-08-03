@@ -29,6 +29,20 @@ describe("buildRowView", () => {
     expect(buildRowView(host({ owner: "   " })).owner).toBe("—");
   });
 
+  it("headlines the owner email and demotes the worker name", () => {
+    const row = buildRowView(host());
+    expect(row.primary).toBe("jialin@meetquinn.ai");
+    expect(row.secondary).toBe("paseo-worker-01");
+  });
+
+  it("headlines the worker name when the owner is unknown, with no em-dash headline", () => {
+    for (const owner of [null, "   "]) {
+      const row = buildRowView(host({ owner }));
+      expect(row.primary).toBe("paseo-worker-01");
+      expect(row.secondary).toBeNull();
+    }
+  });
+
   it("formats the session count as running/total", () => {
     expect(buildRowView(host({ runningSessions: 1, totalSessions: 3 })).sessions).toBe("1/3");
   });

@@ -4,6 +4,10 @@ import type { FleetHostUsage } from "./types";
 export interface FleetRowView {
   label: string;
   owner: string;
+  /** Headline for the row: the owner's email, or the worker name when unknown. */
+  primary: string;
+  /** Shown under the headline; null when it would just repeat the headline. */
+  secondary: string | null;
   fiveHour: string;
   weekly: string;
   sessions: string;
@@ -15,9 +19,14 @@ function pct(value: number | null | undefined): string {
 }
 
 export function buildRowView(host: FleetHostUsage): FleetRowView {
+  const owner = host.owner?.trim() ?? "";
   return {
     label: host.label,
-    owner: host.owner && host.owner.trim() ? host.owner : "—",
+    owner: owner || "—",
+    // Never headline a row with an em dash: fall back to the worker name so the
+    // row still identifies itself when the paseo-owner tag is missing.
+    primary: owner || host.label,
+    secondary: owner ? host.label : null,
     fiveHour: pct(host.fiveHour?.usedPct),
     weekly: pct(host.weekly?.usedPct),
     sessions: `${host.runningSessions}/${host.totalSessions}`,

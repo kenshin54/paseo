@@ -1,11 +1,13 @@
 import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "expo-router";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { RefreshCw } from "lucide-react-native";
+import { RefreshCw, X } from "lucide-react-native";
 import { MenuHeader } from "@/components/headers/menu-header";
 import { Button } from "@/components/ui/button";
 import { ProviderUsageWindowBar } from "@/provider-usage/window-bar";
 import { formatAgo } from "@/provider-usage/format";
+import { buildOpenProjectRoute } from "@/utils/host-routes";
 import { useFleetUsage } from "@/fleet-usage/use-fleet-usage";
 import { buildRowView, formatLastTurn, sortFleetHosts } from "@/fleet-usage/row-view";
 import type { FleetHostUsage } from "@/fleet-usage/types";
@@ -80,12 +82,14 @@ function FleetRow({
     <View style={styles.rowContainer}>
       <Pressable onPress={handlePress} style={styles.row}>
         <View style={styles.rowIdentity}>
-          <Text style={styles.rowLabel} numberOfLines={1}>
-            {row.label}
-          </Text>
           <Text style={styles.rowOwner} numberOfLines={1}>
-            {row.owner}
+            {row.primary}
           </Text>
+          {row.secondary ? (
+            <Text style={styles.rowLabel} numberOfLines={1}>
+              {row.secondary}
+            </Text>
+          ) : null}
         </View>
         <View style={styles.rowWindows}>
           {reporting && host.fiveHour ? (
@@ -108,23 +112,37 @@ function FleetRow({
   );
 }
 
-function FleetRefreshButton({ onPress, disabled }: { onPress: () => void; disabled: boolean }) {
+function FleetHeaderActions({
+  onRefresh,
+  onClose,
+  refreshDisabled,
+}: {
+  onRefresh: () => void;
+  onClose: () => void;
+  refreshDisabled: boolean;
+}) {
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityLabel="Refresh fleet quota"
-    >
-      <RefreshCw size={16} />
-    </Button>
+    <View style={styles.headerActions}>
+      <Button
+        variant="ghost"
+        size="sm"
+        onPress={onRefresh}
+        disabled={refreshDisabled}
+        accessibilityLabel="Refresh fleet quota"
+      >
+        <RefreshCw size={16} />
+      </Button>
+      <Button variant="ghost" size="sm" onPress={onClose} accessibilityLabel="Close fleet quota">
+        <X size={16} />
+      </Button>
+    </View>
   );
 }
 
 export function FleetUsageScreen() {
   const { hosts, rollup, isFetching, refresh } = useFleetUsage({ autoRefresh: true });
   const [expandedServerId, setExpandedServerId] = useState<string | null>(null);
+  const router = useRouter();
 
   const sorted = useMemo(() => sortFleetHosts(hosts), [hosts]);
   const fetchedAgo = formatAgo(newestFetchedAt(hosts));
@@ -137,14 +155,30 @@ export function FleetUsageScreen() {
     void refresh();
   }, [refresh]);
 
-  const refreshButton = useMemo(
-    () => <FleetRefreshButton onPress={handleRefresh} disabled={isFetching} />,
-    [handleRefresh, isFetching],
+  // Leaving via the browser back button is not discoverable, and this route can be
+  // reached from any screen, so it needs its own way out.
+  const handleClose = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.navigate(buildOpenProjectRoute());
+  }, [router]);
+
+  const headerActions = useMemo(
+    () => (
+      <FleetHeaderActions
+        onRefresh={handleRefresh}
+        onClose={handleClose}
+        refreshDisabled={isFetching}
+      />
+    ),
+    [handleClose, handleRefresh, isFetching],
   );
 
   return (
     <View style={styles.screen}>
-      <MenuHeader title="Fleet quota" rightContent={refreshButton} />
+      <MenuHeader title="Fleet quota" rightContent={headerActions} />
       <View style={styles.summary}>
         <Text style={styles.summaryText}>
           {rollup.reportingCount}/{rollup.totalCount} reporting
@@ -174,6 +208,11 @@ const styles = StyleSheet.create((theme) => ({
   screen: {
     flex: 1,
     backgroundColor: theme.colors.background,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
   },
   summary: {
     paddingHorizontal: theme.spacing[4],
@@ -211,12 +250,14 @@ const styles = StyleSheet.create((theme) => ({
     flexGrow: 0,
     flexShrink: 1,
   },
-  rowLabel: {
+  // Owner is the primary identifier: people look for their own name first, and
+  // the worker number only matters once they have found the row.
+  rowOwner: {
     color: theme.colors.foreground,
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.medium,
   },
-  rowOwner: {
+  rowLabel: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.xs,
   },
