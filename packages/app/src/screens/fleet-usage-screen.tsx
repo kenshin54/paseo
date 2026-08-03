@@ -1,0 +1,289 @@
+import { useCallback, useMemo, useState } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { StyleSheet } from "react-native-unistyles";
+import { RefreshCw } from "lucide-react-native";
+import { MenuHeader } from "@/components/headers/menu-header";
+import { Button } from "@/components/ui/button";
+import { ProviderUsageWindowBar } from "@/provider-usage/window-bar";
+import { formatAgo } from "@/provider-usage/format";
+import { useFleetUsage } from "@/fleet-usage/use-fleet-usage";
+import { buildRowView, formatLastTurn, sortFleetHosts } from "@/fleet-usage/row-view";
+import type { FleetHostUsage } from "@/fleet-usage/types";
+import { useSessionStore } from "@/stores/session-store";
+import type { Agent } from "@/stores/session-store";
+
+const LAST_TURN_DISCLAIMER = "Last turn is not cumulative";
+
+function newestFetchedAt(hosts: FleetHostUsage[]): string | null {
+  let newest: string | null = null;
+  for (const host of hosts) {
+    if (!host.fetchedAt) continue;
+    if (!newest || host.fetchedAt > newest) newest = host.fetchedAt;
+  }
+  return newest;
+}
+
+function stateStyle(state: FleetHostUsage["state"]) {
+  return state === "ok" || state === "partial" ? styles.stateOk : styles.stateMuted;
+}
+
+function FleetSessionDetail({ serverId }: { serverId: string }) {
+  const agents = useSessionStore(
+    useCallback(
+      (state) => {
+        const map = state.sessions[serverId]?.agents;
+        return map ? [...map.values()].filter((agent) => !agent.archivedAt) : [];
+      },
+      [serverId],
+    ),
+  );
+
+  if (agents.length === 0) {
+    return (
+      <View style={styles.detail}>
+        <Text style={styles.detailEmpty}>No active sessions.</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.detail}>
+      <Text style={styles.detailHeading}>{LAST_TURN_DISCLAIMER}</Text>
+      {agents.map((agent: Agent) => (
+        <View key={agent.id} style={styles.detailRow}>
+          <Text style={styles.detailCellId}>{agent.id.slice(0, 8)}</Text>
+          <Text style={styles.detailCell}>{agent.model ?? "—"}</Text>
+          <Text style={styles.detailCell}>{agent.currentModeId ?? "—"}</Text>
+          <Text style={styles.detailCell}>{agent.status}</Text>
+          <Text style={styles.detailCellTrailing}>{formatLastTurn(agent.lastUsage)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function FleetRow({
+  host,
+  expanded,
+  onToggle,
+}: {
+  host: FleetHostUsage;
+  expanded: boolean;
+  onToggle: (serverId: string) => void;
+}) {
+  const row = buildRowView(host);
+  const reporting = host.state === "ok" || host.state === "partial";
+  const handlePress = useCallback(() => onToggle(host.serverId), [host.serverId, onToggle]);
+
+  return (
+    <View style={styles.rowContainer}>
+      <Pressable onPress={handlePress} style={styles.row}>
+        <View style={styles.rowIdentity}>
+          <Text style={styles.rowLabel} numberOfLines={1}>
+            {row.label}
+          </Text>
+          <Text style={styles.rowOwner} numberOfLines={1}>
+            {row.owner}
+          </Text>
+        </View>
+        <View style={styles.rowWindows}>
+          {reporting && host.fiveHour ? (
+            <ProviderUsageWindowBar window={host.fiveHour} />
+          ) : (
+            <Text style={styles.rowMuted}>5H —</Text>
+          )}
+          {reporting && host.weekly ? (
+            <ProviderUsageWindowBar window={host.weekly} />
+          ) : (
+            <Text style={styles.rowMuted}>Weekly —</Text>
+          )}
+        </View>
+        <Text style={styles.rowSessions}>{row.sessions}</Text>
+        <Text style={stateStyle(host.state)}>{row.state}</Text>
+      </Pressable>
+      {host.errorMessage ? <Text style={styles.rowError}>{host.errorMessage}</Text> : null}
+      {expanded ? <FleetSessionDetail serverId={host.serverId} /> : null}
+    </View>
+  );
+}
+
+function FleetRefreshButton({ onPress, disabled }: { onPress: () => void; disabled: boolean }) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityLabel="Refresh fleet quota"
+    >
+      <RefreshCw size={16} />
+    </Button>
+  );
+}
+
+export function FleetUsageScreen() {
+  const { hosts, rollup, isFetching, refresh } = useFleetUsage({ autoRefresh: true });
+  const [expandedServerId, setExpandedServerId] = useState<string | null>(null);
+
+  const sorted = useMemo(() => sortFleetHosts(hosts), [hosts]);
+  const fetchedAgo = formatAgo(newestFetchedAt(hosts));
+
+  const handleToggle = useCallback((serverId: string) => {
+    setExpandedServerId((current) => (current === serverId ? null : serverId));
+  }, []);
+
+  const handleRefresh = useCallback(() => {
+    void refresh();
+  }, [refresh]);
+
+  const refreshButton = useMemo(
+    () => <FleetRefreshButton onPress={handleRefresh} disabled={isFetching} />,
+    [handleRefresh, isFetching],
+  );
+
+  return (
+    <View style={styles.screen}>
+      <MenuHeader title="Fleet quota" rightContent={refreshButton} />
+      <View style={styles.summary}>
+        <Text style={styles.summaryText}>
+          {rollup.reportingCount}/{rollup.totalCount} reporting
+          {rollup.atRiskCount > 0 ? ` · ${rollup.atRiskCount} at risk` : ""}
+          {fetchedAgo ? ` · updated ${fetchedAgo}` : ""}
+        </Text>
+      </View>
+      <ScrollView contentContainerStyle={styles.list}>
+        {sorted.length === 0 ? (
+          <Text style={styles.empty}>No fleet workers registered.</Text>
+        ) : (
+          sorted.map((host) => (
+            <FleetRow
+              key={host.serverId}
+              host={host}
+              expanded={expandedServerId === host.serverId}
+              onToggle={handleToggle}
+            />
+          ))
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create((theme) => ({
+  screen: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+  },
+  summary: {
+    paddingHorizontal: theme.spacing[4],
+    paddingVertical: theme.spacing[2],
+  },
+  summaryText: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.xs,
+  },
+  list: {
+    paddingHorizontal: theme.spacing[4],
+    paddingBottom: theme.spacing[6],
+    gap: theme.spacing[2],
+  },
+  empty: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    paddingVertical: theme.spacing[4],
+  },
+  rowContainer: {
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.borderRadius.lg,
+    paddingHorizontal: theme.spacing[3],
+    paddingVertical: theme.spacing[2],
+    gap: theme.spacing[2],
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+  },
+  rowIdentity: {
+    flexBasis: 200,
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  rowLabel: {
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
+  },
+  rowOwner: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.xs,
+  },
+  rowWindows: {
+    flexGrow: 1,
+    flexShrink: 1,
+    gap: theme.spacing[1],
+  },
+  rowMuted: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.xs,
+  },
+  rowSessions: {
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.xs,
+    minWidth: 40,
+    textAlign: "right",
+  },
+  stateOk: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.xs,
+    minWidth: 80,
+    textAlign: "right",
+  },
+  stateMuted: {
+    color: theme.colors.statusWarning,
+    fontSize: theme.fontSize.xs,
+    minWidth: 80,
+    textAlign: "right",
+  },
+  rowError: {
+    color: theme.colors.statusDanger,
+    fontSize: theme.fontSize.xs,
+  },
+  detail: {
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+    paddingTop: theme.spacing[2],
+    gap: theme.spacing[1],
+  },
+  detailHeading: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.xs,
+    fontStyle: "italic",
+  },
+  detailEmpty: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.xs,
+  },
+  detailRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+  },
+  detailCellId: {
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.xs,
+    fontFamily: theme.fontFamily.mono,
+    minWidth: 70,
+  },
+  detailCell: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.xs,
+    flexShrink: 1,
+  },
+  detailCellTrailing: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.xs,
+    marginLeft: "auto",
+  },
+}));
