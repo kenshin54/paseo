@@ -75,6 +75,13 @@ export function rollupFleetUsage(hosts: FleetHostUsage[]): FleetUsageRollup {
     // page load into a fleet-wide outage report.
     notReportingCount: hosts.length - reporting.length - loading.length,
     loadingCount: loading.length,
+    // Counted separately because the meter used to call all of these "offline",
+    // which is how "20 offline" was read as an outage for hours when the hosts
+    // may simply not have reported their capabilities yet. A connected host whose
+    // serverInfo.features has not synced is `unsupported`, not down.
+    offlineCount: hosts.filter((host) => host.state === "offline").length,
+    unsupportedCount: hosts.filter((host) => host.state === "unsupported").length,
+    errorCount: hosts.filter((host) => host.state === "error").length,
     totalCount: hosts.length,
   };
 }

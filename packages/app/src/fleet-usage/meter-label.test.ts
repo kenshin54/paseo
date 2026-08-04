@@ -13,6 +13,9 @@ function rollup(over: Partial<FleetUsageRollup> = {}): FleetUsageRollup {
     reportingCount: 20,
     notReportingCount: 0,
     loadingCount: 0,
+    offlineCount: 0,
+    unsupportedCount: 0,
+    errorCount: 0,
     totalCount: 20,
     ...over,
   };
@@ -37,9 +40,9 @@ describe("formatMeterLabel", () => {
   });
 
   it("appends the offline count", () => {
-    expect(formatMeterLabel(rollup({ notReportingCount: 3, reportingCount: 17 })).text).toBe(
-      "avg 42% · 3 offline",
-    );
+    expect(
+      formatMeterLabel(rollup({ notReportingCount: 3, offlineCount: 3, reportingCount: 17 })).text,
+    ).toBe("avg 42% · 3 offline");
   });
 
   it("shows both counts when both apply", () => {
@@ -49,6 +52,7 @@ describe("formatMeterLabel", () => {
           avgPct: 91,
           atRiskCount: 1,
           notReportingCount: 2,
+          offlineCount: 2,
           reportingCount: 18,
         }),
       ).text,
@@ -57,7 +61,9 @@ describe("formatMeterLabel", () => {
 
   it("is muted with an em dash when nothing reports", () => {
     expect(
-      formatMeterLabel(rollup({ avgPct: null, reportingCount: 0, notReportingCount: 20 })),
+      formatMeterLabel(
+        rollup({ avgPct: null, reportingCount: 0, notReportingCount: 20, offlineCount: 20 }),
+      ),
     ).toEqual({ text: "— · 20 offline", muted: true });
   });
 
@@ -95,6 +101,7 @@ describe("formatMeterLabel while the fleet is still loading", () => {
           avgPct: 12,
           reportingCount: 17,
           notReportingCount: 3,
+          offlineCount: 3,
           loadingCount: 0,
         }),
       ).text,
@@ -108,6 +115,7 @@ describe("formatMeterLabel while the fleet is still loading", () => {
           avgPct: 12,
           reportingCount: 15,
           notReportingCount: 2,
+          offlineCount: 2,
           loadingCount: 3,
         }),
       ).text,
@@ -121,8 +129,47 @@ describe("formatMeterLabel while the fleet is still loading", () => {
           avgPct: null,
           reportingCount: 0,
           notReportingCount: 20,
+          offlineCount: 20,
           loadingCount: 0,
         }),
+      ).text,
+    ).toBe("— · 20 offline");
+  });
+});
+
+/**
+ * "offline" used to cover unreachable, connected-but-capabilities-unknown, and
+ * query-failed alike. A healthy fleet that had not reported providerUsageList
+ * support therefore read as a 20-host outage, and two rounds of fixes went at
+ * the wrong layer because the label gave no way to tell them apart.
+ */
+describe("formatMeterLabel names the actual state", () => {
+  it("distinguishes unsupported from offline", () => {
+    expect(
+      formatMeterLabel(
+        rollup({
+          avgPct: null,
+          reportingCount: 0,
+          notReportingCount: 20,
+          offlineCount: 3,
+          unsupportedCount: 17,
+        }),
+      ).text,
+    ).toBe("— · 3 offline · 17 unsupported");
+  });
+
+  it("surfaces query errors rather than hiding them in offline", () => {
+    expect(
+      formatMeterLabel(
+        rollup({ avgPct: 40, reportingCount: 18, notReportingCount: 2, errorCount: 2 }),
+      ).text,
+    ).toBe("avg 40% · 2 error");
+  });
+
+  it("still reports a real outage plainly", () => {
+    expect(
+      formatMeterLabel(
+        rollup({ avgPct: null, reportingCount: 0, notReportingCount: 20, offlineCount: 20 }),
       ).text,
     ).toBe("— · 20 offline");
   });

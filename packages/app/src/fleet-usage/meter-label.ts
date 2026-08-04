@@ -21,7 +21,16 @@ export function formatMeterLabel(rollup: FleetUsageRollup): {
   // a fleet total, which no single number here ever is.
   const parts = [muted ? "—" : `avg ${Math.round(rollup.avgPct as number)}%`];
   if (rollup.atRiskCount > 0) parts.push(`${rollup.atRiskCount} at risk`);
-  if (rollup.notReportingCount > 0) parts.push(`${rollup.notReportingCount} offline`);
+
+  // Name the state instead of calling everything "offline". That single word
+  // covered unreachable, connected-but-capabilities-unknown, and query-failed
+  // alike, so "20 offline" was read as an outage when the fleet may have been
+  // perfectly healthy and merely un-introspected — and it sent two rounds of
+  // fixes at the wrong layer. Whatever is wrong should now be legible from the
+  // meter itself.
+  if (rollup.offlineCount > 0) parts.push(`${rollup.offlineCount} offline`);
+  if (rollup.unsupportedCount > 0) parts.push(`${rollup.unsupportedCount} unsupported`);
+  if (rollup.errorCount > 0) parts.push(`${rollup.errorCount} error`);
   // Only once some hosts have answered — otherwise the branch above owns it.
   if (rollup.loadingCount > 0) parts.push(`${rollup.loadingCount} loading`);
   return { text: parts.join(" · "), muted };

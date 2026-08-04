@@ -43,5 +43,11 @@ export interface FleetUsageRollup {
   notReportingCount: number;
   /** Still connecting or awaiting a first response — not yet evidence of anything. */
   loadingCount: number;
+  /** Unreachable. */
+  offlineCount: number;
+  /** Connected, but has not reported `providerUsageList` support. Not an outage. */
+  unsupportedCount: number;
+  /** Connected and asked, but the query failed. */
+  errorCount: number;
   totalCount: number;
 }
