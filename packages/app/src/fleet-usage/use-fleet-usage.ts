@@ -27,17 +27,24 @@ import {
 const FLEET_USAGE_REFETCH_MS = PROVIDER_USAGE_STALE_TIME_MS;
 
 /**
- * How long a host may sit unconnected before we stop calling it "loading".
+ * Backstop, not a delay. A host is called "offline" the moment the store says so,
+ * and "ok" the moment its data lands; this only decides what an UNRESOLVED host is
+ * called while we still do not know. A fleet that connects in 20s is fully drawn at
+ * 20s and this timer passes with nothing to do.
  *
- * The runtime store reports "connecting" while it retries, and it retries
- * FOREVER — verified against preview.gadder.live, where every worker rejects the
- * handshake with a 403 and all twenty still read "connecting" a full minute
- * later. Without this bound, treating "connecting" as loading turns a permanent
- * outage into a permanent spinner, which is a worse lie than the "20 offline"
- * flash it was meant to fix. After the grace period a host that has not
- * connected is offline, because at that point that is what it is.
+ * It exists because the store reports "connecting" while it retries, and it retries
+ * FOREVER: on preview.gadder.live every worker rejects the handshake with a 403 and
+ * all twenty still read "connecting" a minute later. Without a bound, a permanent
+ * outage renders as a permanent spinner.
+ *
+ * 8s was the first attempt and was wrong — tuned against that 403, which fails
+ * instantly, it fired mid-handshake on production where twenty real WebSocket
+ * connections through the relay take appreciably longer. The result was "20 offline"
+ * on a healthy fleet for the whole connect window, which is exactly the bug this was
+ * meant to remove. 30s clears a real cold start with margin while still admitting a
+ * dead host reasonably promptly.
  */
-const CONNECT_GRACE_MS = 8_000;
+const CONNECT_GRACE_MS = 30_000;
 
 interface UseFleetUsageOptions {
   /** Only the fleet page polls; the meter renders from the shared cache. */
