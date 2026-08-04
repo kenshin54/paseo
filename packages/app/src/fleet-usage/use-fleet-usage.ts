@@ -100,7 +100,20 @@ export function useFleetUsage(options: UseFleetUsageOptions = {}): FleetUsageRes
           fetchedAt: null,
         };
 
-        if (statuses.get(profile.serverId) !== "online") {
+        // "connecting" is the store's default for a host it has not reached yet,
+        // so on the first paint after a refresh EVERY host sits here. Reporting
+        // that as offline told the operator the whole fleet was down when it was
+        // simply a cold cache.
+        const connection = statuses.get(profile.serverId);
+        if (connection === "connecting" || connection === undefined) {
+          return {
+            ...base,
+            ...unreported,
+            state: "loading" as FleetHostState,
+            errorMessage: null,
+          };
+        }
+        if (connection !== "online") {
           return {
             ...base,
             ...unreported,
@@ -116,12 +129,23 @@ export function useFleetUsage(options: UseFleetUsageOptions = {}): FleetUsageRes
             errorMessage: null,
           };
         }
-        if (result?.isError || !result?.data) {
+        if (result?.isError) {
           return {
             ...base,
             ...unreported,
-            state: (result?.isError ? "error" : "partial") as FleetHostState,
-            errorMessage: result?.error instanceof Error ? result.error.message : null,
+            state: "error" as FleetHostState,
+            errorMessage: result.error instanceof Error ? result.error.message : null,
+          };
+        }
+        if (!result?.data) {
+          // Connected, no answer yet. Previously "partial", which isReporting
+          // accepts — so a host with no data counted toward the reporting total
+          // while contributing no percentage.
+          return {
+            ...base,
+            ...unreported,
+            state: "loading" as FleetHostState,
+            errorMessage: null,
           };
         }
 
@@ -144,7 +168,9 @@ export function useFleetUsage(options: UseFleetUsageOptions = {}): FleetUsageRes
   const refresh = useCallback(async () => {
     await Promise.all(
       serverIds.map((serverId) =>
-        queryClient.invalidateQueries({ queryKey: providerUsageQueryKey(serverId) }),
+        queryClient.invalidateQueries({
+          queryKey: providerUsageQueryKey(serverId),
+        }),
       ),
     );
   }, [queryClient, serverIds]);

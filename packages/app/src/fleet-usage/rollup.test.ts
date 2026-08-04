@@ -103,9 +103,17 @@ describe("rollupFleetUsage", () => {
       host({
         serverId: "b",
         label: "w-03",
-        fiveHour: win({ usedPct: 100, tone: "danger", resetsAt: "2026-08-03T18:00:00Z" }),
+        fiveHour: win({
+          usedPct: 100,
+          tone: "danger",
+          resetsAt: "2026-08-03T18:00:00Z",
+        }),
       }),
-      host({ serverId: "c", label: "w-02", fiveHour: win({ usedPct: 89, tone: "warning" }) }),
+      host({
+        serverId: "c",
+        label: "w-02",
+        fiveHour: win({ usedPct: 89, tone: "warning" }),
+      }),
     ]);
     expect(result.worstPct).toBe(100);
     expect(result.worstHostLabel).toBe("w-03");
@@ -120,9 +128,27 @@ describe("rollupFleetUsage", () => {
   it("excludes non-reporting hosts from the worst-case and counts them", () => {
     const result = rollupFleetUsage([
       host({ serverId: "a", state: "ok", fiveHour: win({ usedPct: 10 }) }),
-      host({ serverId: "b", state: "offline", provider: null, fiveHour: null, weekly: null }),
-      host({ serverId: "c", state: "unsupported", provider: null, fiveHour: null, weekly: null }),
-      host({ serverId: "d", state: "error", provider: null, fiveHour: null, weekly: null }),
+      host({
+        serverId: "b",
+        state: "offline",
+        provider: null,
+        fiveHour: null,
+        weekly: null,
+      }),
+      host({
+        serverId: "c",
+        state: "unsupported",
+        provider: null,
+        fiveHour: null,
+        weekly: null,
+      }),
+      host({
+        serverId: "d",
+        state: "error",
+        provider: null,
+        fiveHour: null,
+        weekly: null,
+      }),
     ]);
     expect(result.worstPct).toBe(10);
     expect(result.reportingCount).toBe(1);
@@ -138,8 +164,20 @@ describe("rollupFleetUsage", () => {
 
   it("returns a null worstPct when nothing reports, never zero", () => {
     const result = rollupFleetUsage([
-      host({ serverId: "a", state: "offline", provider: null, fiveHour: null, weekly: null }),
-      host({ serverId: "b", state: "offline", provider: null, fiveHour: null, weekly: null }),
+      host({
+        serverId: "a",
+        state: "offline",
+        provider: null,
+        fiveHour: null,
+        weekly: null,
+      }),
+      host({
+        serverId: "b",
+        state: "offline",
+        provider: null,
+        fiveHour: null,
+        weekly: null,
+      }),
     ]);
     expect(result.worstPct).toBeNull();
     expect(result.worstTone).toBe("default");
@@ -174,15 +212,33 @@ describe("rollupFleetUsage", () => {
   it("excludes non-reporting workers from the average rather than counting them as zero", () => {
     const result = rollupFleetUsage([
       host({ serverId: "a", fiveHour: win({ usedPct: 40 }) }),
-      host({ serverId: "b", state: "offline", provider: null, fiveHour: null, weekly: null }),
-      host({ serverId: "c", state: "error", provider: null, fiveHour: null, weekly: null }),
+      host({
+        serverId: "b",
+        state: "offline",
+        provider: null,
+        fiveHour: null,
+        weekly: null,
+      }),
+      host({
+        serverId: "c",
+        state: "error",
+        provider: null,
+        fiveHour: null,
+        weekly: null,
+      }),
     ]);
     expect(result.avgPct).toBe(40);
   });
 
   it("returns a null average when nothing reports", () => {
     const result = rollupFleetUsage([
-      host({ serverId: "a", state: "offline", provider: null, fiveHour: null, weekly: null }),
+      host({
+        serverId: "a",
+        state: "offline",
+        provider: null,
+        fiveHour: null,
+        weekly: null,
+      }),
     ]);
     expect(result.avgPct).toBeNull();
   });
@@ -203,5 +259,53 @@ describe("rollupFleetUsage", () => {
     expect(result.worstPct).toBeNull();
     expect(result.totalCount).toBe(0);
     expect(result.notReportingCount).toBe(0);
+  });
+});
+
+describe("rollupFleetUsage loading accounting", () => {
+  it("counts loading hosts separately from ones that are genuinely silent", () => {
+    const result = rollupFleetUsage([
+      host({ serverId: "a", state: "ok", fiveHour: win({ usedPct: 10 }) }),
+      host({
+        serverId: "b",
+        state: "loading",
+        provider: null,
+        fiveHour: null,
+        weekly: null,
+      }),
+      host({
+        serverId: "c",
+        state: "loading",
+        provider: null,
+        fiveHour: null,
+        weekly: null,
+      }),
+      host({
+        serverId: "d",
+        state: "offline",
+        provider: null,
+        fiveHour: null,
+        weekly: null,
+      }),
+    ]);
+    expect(result.reportingCount).toBe(1);
+    expect(result.loadingCount).toBe(2);
+    // The two loading hosts must NOT inflate this — that is what made a cold
+    // cache render as a fleet-wide outage.
+    expect(result.notReportingCount).toBe(1);
+  });
+
+  it("averages only over hosts that actually reported", () => {
+    const result = rollupFleetUsage([
+      host({ serverId: "a", state: "ok", fiveHour: win({ usedPct: 40 }) }),
+      host({
+        serverId: "b",
+        state: "loading",
+        provider: null,
+        fiveHour: null,
+        weekly: null,
+      }),
+    ]);
+    expect(result.avgPct).toBe(40);
   });
 });

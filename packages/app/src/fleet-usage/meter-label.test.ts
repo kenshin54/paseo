@@ -12,6 +12,7 @@ function rollup(over: Partial<FleetUsageRollup> = {}): FleetUsageRollup {
     atRiskCount: 0,
     reportingCount: 20,
     notReportingCount: 0,
+    loadingCount: 0,
     totalCount: 20,
     ...over,
   };
@@ -19,7 +20,10 @@ function rollup(over: Partial<FleetUsageRollup> = {}): FleetUsageRollup {
 
 describe("formatMeterLabel", () => {
   it("shows the worst percentage when the fleet is healthy", () => {
-    expect(formatMeterLabel(rollup())).toEqual({ text: "avg 42%", muted: false });
+    expect(formatMeterLabel(rollup())).toEqual({
+      text: "avg 42%",
+      muted: false,
+    });
   });
 
   it("rounds fractional percentages", () => {
@@ -41,7 +45,12 @@ describe("formatMeterLabel", () => {
   it("shows both counts when both apply", () => {
     expect(
       formatMeterLabel(
-        rollup({ avgPct: 91, atRiskCount: 1, notReportingCount: 2, reportingCount: 18 }),
+        rollup({
+          avgPct: 91,
+          atRiskCount: 1,
+          notReportingCount: 2,
+          reportingCount: 18,
+        }),
       ).text,
     ).toBe("avg 91% · 1 at risk · 2 offline");
   });
@@ -53,6 +62,68 @@ describe("formatMeterLabel", () => {
   });
 
   it("shows a real zero rather than the muted state", () => {
-    expect(formatMeterLabel(rollup({ avgPct: 0 }))).toEqual({ text: "avg 0%", muted: false });
+    expect(formatMeterLabel(rollup({ avgPct: 0 }))).toEqual({
+      text: "avg 0%",
+      muted: false,
+    });
+  });
+});
+
+/**
+ * Regression: on the first paint after a refresh every host is still
+ * "connecting" and no query has resolved, and the meter announced "20 offline"
+ * for a completely healthy fleet. A cold cache is not an outage.
+ */
+describe("formatMeterLabel while the fleet is still loading", () => {
+  it("says loading instead of reporting the whole fleet offline", () => {
+    const label = formatMeterLabel(
+      rollup({
+        avgPct: null,
+        reportingCount: 0,
+        notReportingCount: 0,
+        loadingCount: 20,
+      }),
+    );
+    expect(label).toEqual({ text: "loading…", muted: true });
+    expect(label.text).not.toContain("offline");
+  });
+
+  it("reports genuinely offline hosts once some have answered", () => {
+    expect(
+      formatMeterLabel(
+        rollup({
+          avgPct: 12,
+          reportingCount: 17,
+          notReportingCount: 3,
+          loadingCount: 0,
+        }),
+      ).text,
+    ).toBe("avg 12% · 3 offline");
+  });
+
+  it("distinguishes still-loading hosts from offline ones mid-load", () => {
+    expect(
+      formatMeterLabel(
+        rollup({
+          avgPct: 12,
+          reportingCount: 15,
+          notReportingCount: 2,
+          loadingCount: 3,
+        }),
+      ).text,
+    ).toBe("avg 12% · 2 offline · 3 loading");
+  });
+
+  it("keeps reporting a real outage when nothing is loading", () => {
+    expect(
+      formatMeterLabel(
+        rollup({
+          avgPct: null,
+          reportingCount: 0,
+          notReportingCount: 20,
+          loadingCount: 0,
+        }),
+      ).text,
+    ).toBe("— · 20 offline");
   });
 });

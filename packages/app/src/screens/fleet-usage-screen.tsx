@@ -79,32 +79,42 @@ function FleetRow({
   const handlePress = useCallback(() => onToggle(host.serverId), [host.serverId, onToggle]);
 
   return (
-    <View style={styles.rowContainer}>
-      <Pressable onPress={handlePress} style={styles.row}>
-        <View style={styles.rowIdentity}>
-          <Text style={styles.rowOwner} numberOfLines={1}>
-            {row.primary}
-          </Text>
-          {row.secondary ? (
-            <Text style={styles.rowLabel} numberOfLines={1}>
-              {row.secondary}
+    // One card per host, four to a row. An expanded card drops out of the grid
+    // flow to full width so its session table is readable at a quarter-width
+    // column's font size.
+    <View style={expanded ? styles.cellExpanded : styles.cell}>
+      <Pressable onPress={handlePress} style={styles.card}>
+        <View style={styles.cardHeader}>
+          <View style={styles.rowIdentity}>
+            <Text style={styles.rowOwner} numberOfLines={1}>
+              {row.primary}
             </Text>
-          ) : null}
+            {row.secondary ? (
+              <Text style={styles.rowLabel} numberOfLines={1}>
+                {row.secondary}
+              </Text>
+            ) : null}
+          </View>
+          {/* Status is never colour alone: the word travels with the tone. */}
+          <Text style={stateStyle(host.state)} numberOfLines={1}>
+            {row.state}
+          </Text>
         </View>
-        <View style={styles.rowWindows}>
+        <View style={styles.cardWindows}>
           {reporting && host.fiveHour ? (
             <ProviderUsageWindowBar window={host.fiveHour} />
           ) : (
-            <Text style={styles.rowMuted}>5H —</Text>
+            <Text style={styles.rowMuted}>{host.state === "loading" ? "5H …" : "5H —"}</Text>
           )}
           {reporting && host.weekly ? (
             <ProviderUsageWindowBar window={host.weekly} />
           ) : (
-            <Text style={styles.rowMuted}>Weekly —</Text>
+            <Text style={styles.rowMuted}>
+              {host.state === "loading" ? "Weekly …" : "Weekly —"}
+            </Text>
           )}
         </View>
-        <Text style={styles.rowSessions}>{row.sessions}</Text>
-        <Text style={stateStyle(host.state)}>{row.state}</Text>
+        <Text style={styles.cardSessions}>{row.sessions} sessions</Text>
       </Pressable>
       {host.errorMessage ? <Text style={styles.rowError}>{host.errorMessage}</Text> : null}
       {expanded ? <FleetSessionDetail serverId={host.serverId} /> : null}
@@ -140,7 +150,9 @@ function FleetHeaderActions({
 }
 
 export function FleetUsageScreen() {
-  const { hosts, rollup, isFetching, refresh } = useFleetUsage({ autoRefresh: true });
+  const { hosts, rollup, isFetching, refresh } = useFleetUsage({
+    autoRefresh: true,
+  });
   const [expandedServerId, setExpandedServerId] = useState<string | null>(null);
   const router = useRouter();
 
@@ -190,14 +202,16 @@ export function FleetUsageScreen() {
         {sorted.length === 0 ? (
           <Text style={styles.empty}>No fleet workers registered.</Text>
         ) : (
-          sorted.map((host) => (
-            <FleetRow
-              key={host.serverId}
-              host={host}
-              expanded={expandedServerId === host.serverId}
-              onToggle={handleToggle}
-            />
-          ))
+          <View style={styles.grid}>
+            {sorted.map((host) => (
+              <FleetRow
+                key={host.serverId}
+                host={host}
+                expanded={expandedServerId === host.serverId}
+                onToggle={handleToggle}
+              />
+            ))}
+          </View>
         )}
       </ScrollView>
     </View>
@@ -232,6 +246,47 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     paddingVertical: theme.spacing[4],
   },
+  // Four cards per row. Percentage basis rather than a fixed width so the grid
+  // still fills the viewport at any window size; the gap is applied by the
+  // container, and basis leaves room for it.
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: theme.spacing[2],
+  },
+  cell: {
+    flexBasis: "23%",
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 220,
+  },
+  // An expanded card takes the full row: the session table has its own columns
+  // and is unreadable squeezed into a quarter of the width.
+  cellExpanded: {
+    flexBasis: "100%",
+    flexGrow: 1,
+  },
+  card: {
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.borderRadius.lg,
+    paddingHorizontal: theme.spacing[3],
+    paddingVertical: theme.spacing[2],
+    gap: theme.spacing[2],
+  },
+  cardHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: theme.spacing[2],
+  },
+  cardWindows: {
+    gap: theme.spacing[1],
+  },
+  cardSessions: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.xs,
+  },
   rowContainer: {
     borderWidth: 1,
     borderColor: theme.colors.border,
@@ -246,8 +301,7 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[3],
   },
   rowIdentity: {
-    flexBasis: 200,
-    flexGrow: 0,
+    flexGrow: 1,
     flexShrink: 1,
   },
   // Owner is the primary identifier: people look for their own name first, and
