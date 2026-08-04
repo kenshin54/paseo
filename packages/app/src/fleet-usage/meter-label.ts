@@ -13,7 +13,12 @@ export function formatMeterLabel(rollup: FleetUsageRollup): {
   // Nothing has answered yet and hosts are still connecting: say so. Rendering
   // "20 offline" here described a healthy fleet as a total outage every time the
   // page was refreshed.
-  if (muted && rollup.loadingCount > 0 && rollup.reportingCount === 0) {
+  if (
+    muted &&
+    rollup.reportingCount === 0 &&
+    rollup.loadingCount + rollup.connectingCount > 0 &&
+    rollup.offlineCount + rollup.unsupportedCount + rollup.errorCount === 0
+  ) {
     return { text: "loading…", muted: true };
   }
 
@@ -32,6 +37,7 @@ export function formatMeterLabel(rollup: FleetUsageRollup): {
   if (rollup.unsupportedCount > 0) parts.push(`${rollup.unsupportedCount} unsupported`);
   if (rollup.errorCount > 0) parts.push(`${rollup.errorCount} error`);
   // Only once some hosts have answered — otherwise the branch above owns it.
+  if (rollup.connectingCount > 0) parts.push(`${rollup.connectingCount} connecting`);
   if (rollup.loadingCount > 0) parts.push(`${rollup.loadingCount} loading`);
   return { text: parts.join(" · "), muted };
 }

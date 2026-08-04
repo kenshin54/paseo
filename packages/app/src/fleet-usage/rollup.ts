@@ -46,6 +46,7 @@ function isReporting(host: FleetHostUsage): boolean {
 export function rollupFleetUsage(hosts: FleetHostUsage[]): FleetUsageRollup {
   const reporting = hosts.filter(isReporting);
   const loading = hosts.filter((host) => host.state === "loading");
+  const connecting = hosts.filter((host) => host.state === "connecting");
 
   let worst: FleetHostUsage | null = null;
   for (const host of reporting) {
@@ -73,8 +74,9 @@ export function rollupFleetUsage(hosts: FleetHostUsage[]): FleetUsageRollup {
     // Loading is carved out of "not reporting": a host we have not heard from
     // YET is not a host that has gone quiet, and conflating them turned every
     // page load into a fleet-wide outage report.
-    notReportingCount: hosts.length - reporting.length - loading.length,
+    notReportingCount: hosts.length - reporting.length - loading.length - connecting.length,
     loadingCount: loading.length,
+    connectingCount: connecting.length,
     // Counted separately because the meter used to call all of these "offline",
     // which is how "20 offline" was read as an outage for hours when the hosts
     // may simply not have reported their capabilities yet. A connected host whose

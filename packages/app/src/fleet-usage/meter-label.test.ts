@@ -13,6 +13,7 @@ function rollup(over: Partial<FleetUsageRollup> = {}): FleetUsageRollup {
     reportingCount: 20,
     notReportingCount: 0,
     loadingCount: 0,
+    connectingCount: 0,
     offlineCount: 0,
     unsupportedCount: 0,
     errorCount: 0,
@@ -167,6 +168,44 @@ describe("formatMeterLabel names the actual state", () => {
   });
 
   it("still reports a real outage plainly", () => {
+    expect(
+      formatMeterLabel(
+        rollup({ avgPct: null, reportingCount: 0, notReportingCount: 20, offlineCount: 20 }),
+      ).text,
+    ).toBe("— · 20 offline");
+  });
+});
+
+/**
+ * A host that has not connected yet is not a host that is down. Reporting both
+ * with the word "offline" — first directly, then via a grace timer that decayed
+ * "loading" into "offline" — made a slow connect and a real outage print
+ * identically, in the very readout being used to tell them apart.
+ */
+describe("formatMeterLabel separates connecting from offline", () => {
+  it("says connecting, not offline, while the app is still dialling", () => {
+    const label = formatMeterLabel(
+      rollup({ avgPct: null, reportingCount: 0, notReportingCount: 0, connectingCount: 20 }),
+    );
+    expect(label.text).toBe("loading…");
+    expect(label.text).not.toContain("offline");
+  });
+
+  it("reports connecting alongside hosts that are genuinely down", () => {
+    expect(
+      formatMeterLabel(
+        rollup({
+          avgPct: null,
+          reportingCount: 0,
+          notReportingCount: 3,
+          offlineCount: 3,
+          connectingCount: 17,
+        }),
+      ).text,
+    ).toBe("— · 3 offline · 17 connecting");
+  });
+
+  it("does not claim to be loading when hosts have already failed", () => {
     expect(
       formatMeterLabel(
         rollup({ avgPct: null, reportingCount: 0, notReportingCount: 20, offlineCount: 20 }),

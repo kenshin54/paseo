@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useShallow } from "zustand/shallow";
 import { useFetchQueries } from "@/data/query";
@@ -26,26 +26,6 @@ import {
 
 const FLEET_USAGE_REFETCH_MS = PROVIDER_USAGE_STALE_TIME_MS;
 
-/**
- * Backstop, not a delay. A host is called "offline" the moment the store says so,
- * and "ok" the moment its data lands; this only decides what an UNRESOLVED host is
- * called while we still do not know. A fleet that connects in 20s is fully drawn at
- * 20s and this timer passes with nothing to do.
- *
- * It exists because the store reports "connecting" while it retries, and it retries
- * FOREVER: on preview.gadder.live every worker rejects the handshake with a 403 and
- * all twenty still read "connecting" a minute later. Without a bound, a permanent
- * outage renders as a permanent spinner.
- *
- * 8s was the first attempt and was wrong — tuned against that 403, which fails
- * instantly, it fired mid-handshake on production where twenty real WebSocket
- * connections through the relay take appreciably longer. The result was "20 offline"
- * on a healthy fleet for the whole connect window, which is exactly the bug this was
- * meant to remove. 30s clears a real cold start with margin while still admitting a
- * dead host reasonably promptly.
- */
-const CONNECT_GRACE_MS = 30_000;
-
 interface UseFleetUsageOptions {
   /** Only the fleet page polls; the meter renders from the shared cache. */
   autoRefresh?: boolean;
@@ -63,14 +43,6 @@ export function useFleetUsage(options: UseFleetUsageOptions = {}): FleetUsageRes
   const serverIds = useMemo(() => profiles.map((profile) => profile.serverId), [profiles]);
   const statuses = useHostRuntimeConnectionStatuses(serverIds);
   const queryClient = useQueryClient();
-
-  // One timer, one re-render, no per-host bookkeeping. This hook has a history
-  // of unbounded re-renders (React #185), so nothing here may allocate per pass.
-  const [connectGraceOver, setConnectGraceOver] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setConnectGraceOver(true), CONNECT_GRACE_MS);
-    return () => clearTimeout(timer);
-  }, []);
 
   const supportById = useSessionStore(
     useShallow((state) => selectProviderUsageSupport(state, serverIds)),
@@ -128,18 +100,18 @@ export function useFleetUsage(options: UseFleetUsageOptions = {}): FleetUsageRes
           fetchedAt: null,
         };
 
-        // "connecting" is the store's default for a host it has not reached yet,
-        // so on the first paint after a refresh EVERY host sits here. Reporting
-        // that as offline told the operator the whole fleet was down when it was
-        // simply a cold cache.
+        // "connecting" gets its own state and its own word in the label. It was
+        // first reported as "offline" (wrong: a cold cache is not an outage),
+        // then as "loading" that decayed to "offline" on a timer — which meant a
+        // host still connecting after the timeout printed the same word as one
+        // that was genuinely unreachable, and made the two indistinguishable in
+        // the very readout being used to diagnose them. Say what it is.
         const connection = statuses.get(profile.serverId);
         if (connection === "connecting" || connection === undefined) {
           return {
             ...base,
             ...unreported,
-            // Loading only while the grace period is open; after that a host
-            // that still has not connected is genuinely unreachable.
-            state: (connectGraceOver ? "offline" : "loading") as FleetHostState,
+            state: "connecting" as FleetHostState,
             errorMessage: null,
           };
         }
@@ -190,7 +162,7 @@ export function useFleetUsage(options: UseFleetUsageOptions = {}): FleetUsageRes
           fetchedAt: result.data.fetchedAt ?? null,
         };
       }),
-    [connectGraceOver, profiles, results, sessionCounts, statuses, supportById],
+    [profiles, results, sessionCounts, statuses, supportById],
   );
 
   const rollup = useMemo(() => rollupFleetUsage(hosts), [hosts]);

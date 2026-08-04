@@ -14,7 +14,14 @@ export const WEEKLY_WINDOW_ID = "weekly";
  * the meter announce "20 offline" for a perfectly healthy fleet — a real outage
  * and a cold cache must never render the same.
  */
-export type FleetHostState = "ok" | "partial" | "loading" | "offline" | "unsupported" | "error";
+export type FleetHostState =
+  | "ok"
+  | "partial"
+  | "connecting"
+  | "loading"
+  | "offline"
+  | "unsupported"
+  | "error";
 
 export interface FleetHostUsage {
   serverId: string;
@@ -41,8 +48,10 @@ export interface FleetUsageRollup {
   reportingCount: number;
   /** Genuinely silent: offline, unsupported or errored. Excludes `loading`. */
   notReportingCount: number;
-  /** Still connecting or awaiting a first response — not yet evidence of anything. */
+  /** Connected and asked, awaiting the first response. */
   loadingCount: number;
+  /** The app has not established a connection yet. Says nothing about health. */
+  connectingCount: number;
   /** Unreachable. */
   offlineCount: number;
   /** Connected, but has not reported `providerUsageList` support. Not an outage. */
