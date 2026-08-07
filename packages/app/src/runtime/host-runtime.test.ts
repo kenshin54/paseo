@@ -3209,4 +3209,82 @@ describe("HostRuntimeStore initial connection hint bootstrap", () => {
     expect(seenProbes).not.toContainEqual(expect.objectContaining({ endpoint: "metro-host:8081" }));
     expect(store.getHosts()).toHaveLength(0);
   });
+  it("stays loading until the fleet manifest lands, so routes cannot mount against an empty registry", async () => {
+    // The bug: /fleet-usage rendered as soon as localStorage was read, which on
+    // the shared UI is before the manifest -- the only source of fleet hosts. It
+    // mounted against nothing, read all 20 statuses as "connecting", and never
+    // recovered. The home route hid it by holding a splash until a host was
+    // online, which happened to give the manifest time to land.
+    const manifestRequested = createDeferred<void>();
+    const manifestGate = createDeferred<void>();
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      manifestRequested.resolve();
+      await manifestGate.promise;
+      return {
+        ok: true,
+        json: async () => ({ hosts: [] }),
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    const store = new HostRuntimeStore({
+      deps: {
+        createClient: () => new FakeDaemonClient() as unknown as DaemonClient,
+        connectToDaemon: async () => {
+          throw new Error("probe unavailable");
+        },
+        getClientId: async () => "cid_test_runtime",
+        readInitialConnectionHint: () => null,
+        readFleetManifestUrl: () => "https://example.test/paseo-fleet.json",
+      },
+      storage: createMemoryHostRuntimeStorage(),
+    });
+
+    try {
+      store.boot();
+      await manifestRequested.promise;
+      // The manifest is in flight: the registry must NOT claim to be ready.
+      expect(store.getHostRegistryStatus()).toBe("loading");
+
+      manifestGate.resolve();
+      await vi.waitFor(() => {
+        expect(store.getHostRegistryStatus()).toBe("ready");
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+      store.syncHosts([]);
+    }
+  });
+
+  it("gives up waiting on a manifest that never answers", async () => {
+    // A hanging manifest fetch must not wedge every route on a splash forever.
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (() => new Promise<Response>(() => {})) as typeof fetch;
+
+    const store = new HostRuntimeStore({
+      deps: {
+        createClient: () => new FakeDaemonClient() as unknown as DaemonClient,
+        connectToDaemon: async () => {
+          throw new Error("probe unavailable");
+        },
+        getClientId: async () => "cid_test_runtime",
+        readInitialConnectionHint: () => null,
+        readFleetManifestUrl: () => "https://example.test/paseo-fleet.json",
+      },
+      storage: createMemoryHostRuntimeStorage(),
+    });
+
+    try {
+      store.boot();
+      await vi.waitFor(
+        () => {
+          expect(store.getHostRegistryStatus()).toBe("ready");
+        },
+        { timeout: 15_000 },
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      store.syncHosts([]);
+    }
+  }, 20_000);
 });

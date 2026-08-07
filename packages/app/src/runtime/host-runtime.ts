@@ -150,6 +150,8 @@ export interface HostRuntimeControllerDeps {
   }>;
   getClientId: () => Promise<string>;
   readInitialConnectionHint?: () => InitialDaemonConnectionHint | null;
+  /** Injectable so boot ordering is testable; defaults to the web global. */
+  readFleetManifestUrl?: () => string | null;
   mountClientHandlers?: (input: {
     client: DaemonClient;
     host: HostProfile;
@@ -171,6 +173,8 @@ export interface HostRuntimeStartOptions {
 }
 
 const PROBE_TICK_MS = 2_000;
+// How long a route may wait on the fleet manifest before rendering anyway.
+const FLEET_MANIFEST_READY_TIMEOUT_MS = 10_000;
 const PROBE_STEADY_MS = 10_000;
 const PROBE_MAX_BACKOFF_MS = 30_000;
 const PROBE_INACTIVE_WHILE_ONLINE_MS = 120_000;
@@ -1386,6 +1390,7 @@ export class HostRuntimeStore {
   private directorySyncByServer = new Map<string, DirectorySync>();
   private configuredOverrideBootstrapInFlight: Promise<void> | null = null;
   private bootStarted = false;
+  private fleetManifestPending = false;
   private storage: HostRuntimeStorage;
   private replicaCache: ReplicaCache;
 
@@ -1434,12 +1439,23 @@ export class HostRuntimeStore {
 
   private async runBoot(): Promise<void> {
     const override = readConfiguredLocalDaemonOverride();
+    const fleetManifestUrl = this.deps.readFleetManifestUrl
+      ? this.deps.readFleetManifestUrl()
+      : readFleetManifestUrl();
+    // Read before loadFromStorage, because that is where "ready" is decided.
+    this.fleetManifestPending = Boolean(fleetManifestUrl);
     await this.loadFromStorage();
     this.markHostRegistryLoaded();
 
-    const fleetManifestUrl = readFleetManifestUrl();
     if (fleetManifestUrl) {
-      await this.reconcileFleetManifest(fleetManifestUrl);
+      // Bounded: a manifest that never answers must not wedge every route on a
+      // splash screen forever. On timeout we proceed with whatever the registry
+      // already had, which is the old behaviour rather than a worse one.
+      await Promise.race([
+        this.reconcileFleetManifest(fleetManifestUrl),
+        new Promise<void>((resolve) => setTimeout(resolve, FLEET_MANIFEST_READY_TIMEOUT_MS)),
+      ]);
+      this.markFleetManifestSettled();
       return;
     }
 
@@ -1499,7 +1515,15 @@ export class HostRuntimeStore {
       console.error("[HostRuntime] Failed to load host registry from storage", error);
     } finally {
       this.replicaCache.start();
-      this.hostRegistryStatus = "ready";
+      // Not ready yet when a fleet manifest is configured: the manifest IS the
+      // host list on the shared UI, and localStorage may hold none of it. Marking
+      // ready here let /fleet-usage mount against an empty or stale registry,
+      // read every status as "connecting", and never recover -- while the home
+      // route looked fine only because it holds a splash until a host is online,
+      // which happened to give the manifest time to land.
+      if (!this.fleetManifestPending) {
+        this.hostRegistryStatus = "ready";
+      }
       this.emitHostList();
       if (shouldPersistHosts) {
         void this.persistHosts();
@@ -1550,6 +1574,16 @@ export class HostRuntimeStore {
         error,
       });
     }
+  }
+
+  /** Release the registry once the manifest has landed, or given up trying. */
+  private markFleetManifestSettled(): void {
+    if (!this.fleetManifestPending) {
+      return;
+    }
+    this.fleetManifestPending = false;
+    this.hostRegistryStatus = "ready";
+    this.emitHostList();
   }
 
   private markHostRegistryLoaded(): void {
