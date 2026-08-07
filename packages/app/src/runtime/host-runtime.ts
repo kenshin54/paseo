@@ -2516,12 +2516,23 @@ export function useHostRuntimeConnectionStatuses(
   return useMemo(() => {
     // The aggregate version is the reactivity trigger; re-read snapshots on every host tick.
     void version;
-    return new Map(
+    const map = new Map(
       serverIds.map(
         (serverId) =>
           [serverId, store.getSnapshot(serverId)?.connectionStatus ?? "connecting"] as const,
       ),
     );
+    if (connectionDebugEnabled()) {
+      // This memo is the suspect: its only invalidator is `version`, so if the
+      // aggregate subscription never wakes React the map stays frozen at whatever
+      // it read on mount, and no amount of re-rendering will refresh it.
+      const tally: Record<string, number> = {};
+      for (const status of map.values()) {
+        tally[status] = (tally[status] ?? 0) + 1;
+      }
+      console.info("[host-runtime] statuses recomputed", { version, hosts: map.size, tally });
+    }
+    return map;
   }, [serverIds, store, version]);
 }
 
