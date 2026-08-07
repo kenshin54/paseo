@@ -175,6 +175,17 @@ export interface HostRuntimeStartOptions {
 const PROBE_TICK_MS = 2_000;
 // How long a route may wait on the fleet manifest before rendering anyway.
 const FLEET_MANIFEST_READY_TIMEOUT_MS = 10_000;
+
+/** Opt-in connection tracing; see logConnectionTransition. */
+function connectionDebugEnabled(): boolean {
+  try {
+    return (
+      typeof localStorage !== "undefined" && localStorage.getItem("paseo:debug:connections") === "1"
+    );
+  } catch {
+    return false;
+  }
+}
 const PROBE_STEADY_MS = 10_000;
 const PROBE_MAX_BACKOFF_MS = 30_000;
 const PROBE_INACTIVE_WHILE_ONLINE_MS = 120_000;
@@ -992,8 +1003,21 @@ export class HostRuntimeController {
               status: "available",
               latencyMs: rttMs,
             });
+            if (connectionDebugEnabled()) {
+              console.info(`[host-runtime] ${this.host.label} probe available (${rttMs}ms)`, {
+                connectionId: connection.id,
+              });
+            }
             publishProbeState();
-          } catch {
+          } catch (probeError) {
+            if (connectionDebugEnabled()) {
+              // The half that the network tab cannot show: a socket can open and
+              // still fail the probe, which leaves the host on "connecting".
+              console.warn(`[host-runtime] ${this.host.label} probe FAILED`, {
+                connectionId: connection.id,
+                error: probeError instanceof Error ? probeError.message : String(probeError),
+              });
+            }
             if (this.isCurrentProbeRequest(requestVersion)) {
               probeByConnectionId.set(connection.id, {
                 status: "unavailable",
@@ -1053,12 +1077,28 @@ export class HostRuntimeController {
     });
   }
 
-  private logConnectionTransition(_input: {
+  private logConnectionTransition(input: {
     from: HostRuntimeConnectionMachineState["tag"];
     to: HostRuntimeConnectionMachineState["tag"];
     event: HostRuntimeConnectionMachineEvent;
   }): void {
-    // Intentionally empty - logging removed.
+    // Off unless asked for. A host stuck on "connecting" is invisible from the
+    // outside -- the socket is open and passing keepalives, so the network tab
+    // says everything is fine while the machine never reaches online. This is
+    // the only view of why. Enable with:
+    //   localStorage.setItem("paseo:debug:connections", "1")
+    // and reload, because the interesting transitions happen during boot.
+    if (!connectionDebugEnabled()) {
+      return;
+    }
+    console.info(
+      `[host-runtime] ${this.host.label} ${input.from} -> ${input.to} (${input.event.type})`,
+      {
+        serverId: this.host.serverId,
+        activeConnectionId: this.snapshot.activeConnectionId,
+        connections: this.host.connections.length,
+      },
+    );
   }
 
   private trackConnectionFirstSeen(): void {
