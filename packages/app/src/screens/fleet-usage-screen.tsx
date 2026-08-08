@@ -255,8 +255,12 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[2],
   },
   cell: {
-    flexBasis: "23%",
-    flexGrow: 1,
+    flexBasis: "24%",
+    // Deliberately not growing. With flexGrow the final row stretched its two or
+    // three cards across the full width, so a card's size encoded nothing but
+    // how many workers happened to be left over -- rows never lined up and the
+    // eye could not scan a column. Fixed quarters leave the empty slots empty.
+    flexGrow: 0,
     flexShrink: 1,
     minWidth: 220,
   },
