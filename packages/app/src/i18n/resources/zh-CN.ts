@@ -931,6 +931,7 @@ export const zhCN: TranslationResources = {
     },
     actions: {
       addProject: "添加 project",
+      fleetUsage: "Fleet quota",
       newWorkspace: "新建工作区",
       hosts: "Hosts",
       home: "首页",
@@ -2051,6 +2052,13 @@ export const zhCN: TranslationResources = {
         removeErrorTitle: "错误",
         removeErrorMessage: "无法移除连接",
         timeout: "超时",
+        passwordTitle: "主机密码",
+        passwordMessage: "输入 {{name}} 的 Paseo 密码。密码仅保存在此浏览器中。",
+        passwordAuthenticate: "认证",
+        passwordUpdate: "更新密码",
+        passwordSave: "保存密码",
+        passwordError: "认证失败。请检查密码后重试。",
+        managedTitle: "集群托管主机",
       },
       pairDevices: {
         title: "配对设备",

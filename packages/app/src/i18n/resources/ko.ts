@@ -946,6 +946,7 @@ export const ko: TranslationResources = {
     },
     actions: {
       addProject: "프로젝트 추가",
+      fleetUsage: "플릿 할당량",
       newWorkspace: "새 워크스페이스",
       hosts: "호스트",
       home: "홈",
@@ -2085,6 +2086,13 @@ export const ko: TranslationResources = {
         removeErrorTitle: "오류",
         removeErrorMessage: "연결을 제거할 수 없습니다",
         timeout: "시간 초과",
+        passwordTitle: "호스트 비밀번호",
+        passwordMessage: "{{name}}의 Paseo 비밀번호를 입력하세요. 이 브라우저에만 저장됩니다.",
+        passwordAuthenticate: "인증",
+        passwordUpdate: "비밀번호 변경",
+        passwordSave: "비밀번호 저장",
+        passwordError: "인증하지 못했습니다. 비밀번호를 확인한 후 다시 시도하세요.",
+        managedTitle: "플릿 관리 호스트",
       },
       pairDevices: {
         title: "기기 페어링",

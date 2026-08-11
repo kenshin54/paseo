@@ -48,7 +48,18 @@ export type ProviderPreferences = z.infer<typeof providerPreferencesSchema>;
 export type FormPreferences = z.infer<typeof formPreferencesSchema>;
 export type LaunchTarget = z.infer<typeof launchTargetSchema>;
 
-export const DEFAULT_FORM_PREFERENCES: FormPreferences = {};
+export const DEFAULT_FORM_PREFERENCES: FormPreferences = {
+  provider: "claude",
+  providerPreferences: {
+    claude: {
+      model: "claude-sonnet-5[1m]",
+      mode: "bypassPermissions",
+      thinkingByModel: {
+        "claude-sonnet-5[1m]": "medium",
+      },
+    },
+  },
+};
 
 export function parseFormPreferences(value: unknown): FormPreferences {
   const result = formPreferencesSchema.safeParse(value);

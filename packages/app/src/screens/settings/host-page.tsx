@@ -21,7 +21,11 @@ import {
   getTerminalProfileIcon,
   DEFAULT_TERMINAL_PROFILES,
 } from "@getpaseo/protocol/terminal-profiles";
-import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
+import {
+  AdaptiveModalSheet,
+  AdaptiveTextInput,
+  type SheetHeader,
+} from "@/components/adaptive-modal-sheet";
 import { SettingsTextAreaCard } from "@/components/settings-textarea";
 import { Alert as InlineAlert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -51,6 +55,7 @@ import {
   useHostRuntimeIsConnected,
   useHostRuntimeSnapshot,
   useHosts,
+  useIsFleetManagedHost,
 } from "@/runtime/host-runtime";
 import { ProvidersSection } from "@/screens/settings/providers-section";
 import { ProviderUsageSettingsSection } from "@/provider-usage/settings-section";
@@ -92,8 +97,12 @@ function DynamicProviderIcon({ iconKey, size, color = "" }: DynamicProviderIconP
 
 const ThemedDynamicProviderIcon = withUnistyles(DynamicProviderIcon);
 
-const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
-const destructiveColorMapping = (theme: Theme) => ({ color: theme.colors.destructive });
+const mutedColorMapping = (theme: Theme) => ({
+  color: theme.colors.foregroundMuted,
+});
+const destructiveColorMapping = (theme: Theme) => ({
+  color: theme.colors.destructive,
+});
 
 const moveUpIcon = <ThemedArrowUp size={ICON_SIZE.sm} uniProps={mutedColorMapping} />;
 const moveDownIcon = <ThemedArrowDown size={ICON_SIZE.sm} uniProps={mutedColorMapping} />;
@@ -355,8 +364,10 @@ export function HostSettingsPage({
   serverId: string;
   onHostRemoved?: () => void;
 }) {
+  const { t } = useTranslation();
   const host = useHostProfile(serverId);
   const isLocalDaemon = useIsLocalDaemon(serverId);
+  const isFleetManaged = useIsFleetManagedHost(serverId);
 
   if (!host) {
     return <HostNotFound />;
@@ -378,23 +389,38 @@ export function HostSettingsPage({
 
       {!isLocalDaemon ? <UpdateDaemonCard key={host.serverId} host={host} /> : null}
 
-      <RemoveHostSection host={host} isLocalDaemon={isLocalDaemon} onRemoved={onHostRemoved} />
+      {isFleetManaged ? (
+        <SettingsSection title={t("settings.host.connections.managedTitle")}>
+          <RestartDaemonCard host={host} />
+        </SettingsSection>
+      ) : (
+        <RemoveHostSection host={host} isLocalDaemon={isLocalDaemon} onRemoved={onHostRemoved} />
+      )}
     </View>
   );
 }
 
 function ConnectionsSection({ host }: { host: HostProfile }) {
   const { t } = useTranslation();
-  const { removeConnection } = useHostMutations();
+  const { probeAndUpsertDirectConnection, removeConnection } = useHostMutations();
   const snapshot = useHostRuntimeSnapshot(host.serverId);
+  const isFleetManaged = useIsFleetManagedHost(host.serverId);
   const probeByConnectionId = snapshot?.probeByConnectionId ?? new Map();
   const [pendingRemoveConnection, setPendingRemoveConnection] = useState<{
     connectionId: string;
     title: string;
   } | null>(null);
   const [isRemovingConnection, setIsRemovingConnection] = useState(false);
+  const [passwordConnection, setPasswordConnection] = useState<HostConnection | null>(null);
+  const [password, setPassword] = useState("");
+  const [isSavingPassword, setIsSavingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const removeConnectionHeader = useMemo<SheetHeader>(
     () => ({ title: t("settings.host.connections.removeTitle") }),
+    [t],
+  );
+  const passwordHeader = useMemo<SheetHeader>(
+    () => ({ title: t("settings.host.connections.passwordTitle") }),
     [t],
   );
 
@@ -433,6 +459,42 @@ function ConnectionsSection({ host }: { host: HostProfile }) {
       .finally(() => setIsRemovingConnection(false));
   }, [pendingRemoveConnection, removeConnection, host.serverId, t]);
 
+  const handleEditPassword = useCallback((connection: HostConnection) => {
+    setPasswordConnection(connection);
+    setPassword("");
+    setPasswordError(null);
+  }, []);
+
+  const handleClosePassword = useCallback(() => {
+    if (isSavingPassword) return;
+    setPasswordConnection(null);
+    setPassword("");
+    setPasswordError(null);
+  }, [isSavingPassword]);
+
+  const handleSavePassword = useCallback(() => {
+    if (!passwordConnection || passwordConnection.type !== "directTcp" || !password.trim()) return;
+    setIsSavingPassword(true);
+    setPasswordError(null);
+    void probeAndUpsertDirectConnection({
+      endpoint: passwordConnection.endpoint,
+      useTls: passwordConnection.useTls,
+      password,
+      label: host.label,
+      expectedServerId: host.serverId,
+    })
+      .then(() => {
+        setPasswordConnection(null);
+        setPassword("");
+        return undefined;
+      })
+      .catch((error) => {
+        console.error("[HostPage] Failed to authenticate fleet connection", error);
+        setPasswordError(t("settings.host.connections.passwordError"));
+      })
+      .finally(() => setIsSavingPassword(false));
+  }, [host.label, host.serverId, password, passwordConnection, probeAndUpsertDirectConnection, t]);
+
   return (
     <SettingsSection title={t("settings.host.connections.title")}>
       <View style={settingsStyles.card} testID="host-page-connections-card">
@@ -446,7 +508,10 @@ function ConnectionsSection({ host }: { host: HostProfile }) {
               latencyMs={probe?.status === "available" ? probe.latencyMs : undefined}
               latencyLoading={!probe || probe.status === "pending"}
               latencyError={probe?.status === "unavailable"}
-              onRemove={handleRequestRemove}
+              onRemove={isFleetManaged ? undefined : handleRequestRemove}
+              onEditPassword={
+                isFleetManaged && conn.type === "directTcp" ? handleEditPassword : undefined
+              }
             />
           );
         })}
@@ -487,6 +552,55 @@ function ConnectionsSection({ host }: { host: HostProfile }) {
           </View>
         </AdaptiveModalSheet>
       ) : null}
+
+      {passwordConnection ? (
+        <AdaptiveModalSheet
+          header={passwordHeader}
+          visible
+          onClose={handleClosePassword}
+          testID="fleet-password-modal"
+        >
+          <Text style={styles.confirmText}>
+            {t("settings.host.connections.passwordMessage", {
+              name: host.label,
+            })}
+          </Text>
+          <AdaptiveTextInput
+            testID="fleet-password-input"
+            initialValue=""
+            resetKey={passwordConnection.id}
+            onChangeText={setPassword}
+            placeholder={t("pairing.direct.fields.password")}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!isSavingPassword}
+            style={styles.passwordInput}
+            onSubmitEditing={handleSavePassword}
+          />
+          {passwordError ? <Text style={styles.errorText}>{passwordError}</Text> : null}
+          <View style={styles.confirmActions}>
+            <Button
+              variant="secondary"
+              style={FLEX_1_STYLE}
+              onPress={handleClosePassword}
+              disabled={isSavingPassword}
+            >
+              {t("common.actions.cancel")}
+            </Button>
+            <Button
+              style={FLEX_1_STYLE}
+              onPress={handleSavePassword}
+              disabled={isSavingPassword || !password.trim()}
+              testID="fleet-password-submit"
+            >
+              {isSavingPassword
+                ? t("pairing.direct.actions.connecting")
+                : t("settings.host.connections.passwordSave")}
+            </Button>
+          </View>
+        </AdaptiveModalSheet>
+      ) : null}
     </SettingsSection>
   );
 }
@@ -498,13 +612,15 @@ function ConnectionRow({
   latencyLoading,
   latencyError,
   onRemove,
+  onEditPassword,
 }: {
   connection: HostConnection;
   showBorder: boolean;
   latencyMs: number | null | undefined;
   latencyLoading: boolean;
   latencyError: boolean;
-  onRemove: (connection: HostConnection) => void;
+  onRemove?: (connection: HostConnection) => void;
+  onEditPassword?: (connection: HostConnection) => void;
 }) {
   const { t } = useTranslation();
   const { theme } = useUnistyles();
@@ -519,8 +635,11 @@ function ConnectionRow({
   const latencyColor = latencyError ? theme.colors.palette.red[300] : theme.colors.foregroundMuted;
 
   const handlePressRemove = useCallback(() => {
-    onRemove(connection);
+    onRemove?.(connection);
   }, [onRemove, connection]);
+  const handleEditPassword = useCallback(() => {
+    onEditPassword?.(connection);
+  }, [onEditPassword, connection]);
 
   const rowStyle = useMemo(
     () => [settingsStyles.row, showBorder && settingsStyles.rowBorder],
@@ -543,14 +662,23 @@ function ConnectionRow({
         </Text>
       </View>
       <Text style={latencyTextStyle}>{latencyText}</Text>
-      <Button
-        variant="ghost"
-        size="sm"
-        textStyle={destructiveTextStyle}
-        onPress={handlePressRemove}
-      >
-        {t("settings.host.connections.removeAction")}
-      </Button>
+      {onRemove ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          textStyle={destructiveTextStyle}
+          onPress={handlePressRemove}
+        >
+          {t("settings.host.connections.removeAction")}
+        </Button>
+      ) : null}
+      {onEditPassword ? (
+        <Button variant="ghost" size="sm" onPress={handleEditPassword}>
+          {connection.type === "directTcp" && connection.password
+            ? t("settings.host.connections.passwordUpdate")
+            : t("settings.host.connections.passwordAuthenticate")}
+        </Button>
+      ) : null}
     </View>
   );
 }
@@ -636,7 +764,9 @@ function RestartDaemonCard({ host }: { host: HostProfile }) {
         if (!reconnected) {
           Alert.alert(
             t("settings.host.daemon.restart.unableToReconnectTitle"),
-            t("settings.host.daemon.restart.unableToReconnectMessage", { name: host.label }),
+            t("settings.host.daemon.restart.unableToReconnectMessage", {
+              name: host.label,
+            }),
           );
         }
       }
@@ -661,7 +791,9 @@ function RestartDaemonCard({ host }: { host: HostProfile }) {
     }
 
     void confirmDialog({
-      title: t("settings.host.daemon.restart.confirmTitle", { name: host.label }),
+      title: t("settings.host.daemon.restart.confirmTitle", {
+        name: host.label,
+      }),
       message: t("settings.host.daemon.restart.confirmMessage"),
       confirmLabel: t("settings.host.daemon.restart.confirm"),
       cancelLabel: t("common.actions.cancel"),
@@ -733,7 +865,9 @@ function UpdateDaemonCard({ host }: { host: HostProfile }) {
   const daemonClient = useHostRuntimeClient(host.serverId);
   const isConnected = useHostRuntimeIsConnected(host.serverId);
   const runtime = getHostRuntimeStore();
-  const [updateState, setUpdateState] = useState<DaemonUpdateState>({ status: "idle" });
+  const [updateState, setUpdateState] = useState<DaemonUpdateState>({
+    status: "idle",
+  });
   const isMountedRef = useRef(true);
   const unsubscribeRef = useRef<(() => void) | null>(null);
 
@@ -829,7 +963,9 @@ function UpdateDaemonCard({ host }: { host: HostProfile }) {
     }
 
     void confirmDialog({
-      title: t("settings.host.daemon.update.confirmTitle", { name: host.label }),
+      title: t("settings.host.daemon.update.confirmTitle", {
+        name: host.label,
+      }),
       message: t("settings.host.daemon.update.confirmMessage"),
       confirmLabel: t("settings.host.daemon.update.confirm"),
       cancelLabel: t("common.actions.cancel"),
@@ -1390,7 +1526,9 @@ function RemoveHostSection({
           <Text style={styles.confirmText}>
             {isLocalDaemon
               ? t("settings.host.daemon.remove.localConfirmMessage")
-              : t("settings.host.daemon.remove.confirmMessage", { name: host.label })}
+              : t("settings.host.daemon.remove.confirmMessage", {
+                  name: host.label,
+                })}
           </Text>
           <View style={styles.confirmActions}>
             <Button
@@ -1881,6 +2019,15 @@ const styles = StyleSheet.create((theme) => ({
   confirmText: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
+  },
+  passwordInput: {
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.surface2,
+    paddingHorizontal: theme.spacing[3],
+    paddingVertical: theme.spacing[2],
+    marginTop: theme.spacing[3],
   },
   confirmActions: {
     flexDirection: "row",

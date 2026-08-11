@@ -46,6 +46,7 @@ export interface HostProfile {
   serverId: string;
   label: string;
   appearance: HostAppearance;
+  owner?: string;
   lifecycle: HostLifecycle;
   connections: HostConnection[];
   preferredConnectionId: string | null;
@@ -150,7 +151,16 @@ function upsertHostConnectionById(
     }
 
     if (replaced) continue;
-    next.push(connection);
+    // Fleet fork: a re-probe re-registers a host without its stored password.
+    // Carry the existing one forward so re-registration cannot lock a user out.
+    next.push(
+      existing.type === "directTcp" &&
+        connection.type === "directTcp" &&
+        existing.password &&
+        !connection.password
+        ? { ...connection, password: existing.password }
+        : connection,
+    );
     replaced = true;
   }
   if (!replaced) next.push(connection);
@@ -385,10 +395,13 @@ export function normalizeStoredHostProfile(entry: unknown): HostProfile | null {
       ? record.preferredConnectionId
       : (connections[0]?.id ?? null);
 
+  const owner = typeof record.owner === "string" ? record.owner.trim() : "";
+
   return {
     serverId,
     label,
     appearance: normalizeStoredHostAppearance(record.appearance),
+    ...(owner ? { owner } : {}),
     lifecycle: defaultLifecycle(),
     connections,
     preferredConnectionId,

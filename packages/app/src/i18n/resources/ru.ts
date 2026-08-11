@@ -961,6 +961,7 @@ export const ru: TranslationResources = {
     },
     actions: {
       addProject: "Добавить проект",
+      fleetUsage: "Fleet quota",
       newWorkspace: "Новое рабочее пространство",
       hosts: "Хосты",
       home: "Дом",
@@ -2111,6 +2112,13 @@ export const ru: TranslationResources = {
         removeErrorTitle: "Ошибка",
         removeErrorMessage: "Невозможно удалить соединение",
         timeout: "Тайм- аут",
+        passwordTitle: "Host password",
+        passwordMessage: "Enter the Paseo password for {{name}}. It stays in this browser.",
+        passwordAuthenticate: "Authenticate",
+        passwordUpdate: "Update password",
+        passwordSave: "Save password",
+        passwordError: "Could not authenticate. Check the password and try again.",
+        managedTitle: "Fleet-managed host",
       },
       pairDevices: {
         title: "Сопряжение устройств",

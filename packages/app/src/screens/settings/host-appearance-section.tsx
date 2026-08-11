@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { AdaptiveRenameModal } from "@/components/rename-modal";
+import { useIsFleetManagedHost } from "@/runtime/host-runtime";
 import { WorkspaceMetaRow } from "@/components/sidebar/workspace-meta-row";
 import { useToast } from "@/contexts/toast-context";
 import { SettingsSection } from "@/screens/settings/settings-section";
@@ -31,7 +32,9 @@ import type { HostProfile } from "@/types/host-connection";
 const ThemedChevronDown = withUnistyles(ChevronDown);
 const ThemedPencil = withUnistyles(Pencil);
 
-const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+const mutedColorMapping = (theme: Theme) => ({
+  color: theme.colors.foregroundMuted,
+});
 
 function dropdownTriggerStyle({ pressed }: PressableStateCallbackType) {
   return pressed ? [styles.trigger, styles.triggerPressed] : styles.trigger;
@@ -251,6 +254,7 @@ export function HostAppearanceSection({ host }: { host: HostProfile }) {
   const toast = useToast();
   const { setHostColor, setHostBadgeDisplay } = useHostMutations();
   const localDaemon = useLocalDaemonServerIdState();
+  const isFleetManagedHost = useIsFleetManagedHost(host.serverId);
   const isLocalHost = localDaemon.status === "resolved" && localDaemon.serverId === host.serverId;
   const badgeDisplay = resolveHostBadgeDisplay({
     appearance: host.appearance,
@@ -290,7 +294,7 @@ export function HostAppearanceSection({ host }: { host: HostProfile }) {
             <Text style={styles.nameText} numberOfLines={1}>
               {host.label}
             </Text>
-            <HostRenameButton host={host} />
+            {isFleetManagedHost ? null : <HostRenameButton host={host} />}
           </View>
         </View>
         <ColorRow color={host.appearance.color} onChange={handleColorChange} />

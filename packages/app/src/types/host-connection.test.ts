@@ -206,6 +206,44 @@ describe("upsertHostConnectionInProfiles", () => {
   });
 });
 
+describe("upsertHostConnectionInProfiles", () => {
+  it("keeps a saved password when the same endpoint is refreshed without one", () => {
+    const existing: HostProfile = {
+      ...makeHost("srv_remote"),
+      connections: [
+        {
+          id: "direct:remote.test:443",
+          type: "directTcp",
+          endpoint: "remote.test:443",
+          useTls: true,
+          password: "saved-password",
+        },
+      ],
+      preferredConnectionId: "direct:remote.test:443",
+    };
+    const profiles = upsertHostConnectionInProfiles({
+      profiles: [existing],
+      serverId: "srv_remote",
+      connection: {
+        id: "direct:remote.test:443",
+        type: "directTcp",
+        endpoint: "remote.test:443",
+        useTls: true,
+      },
+    });
+
+    expect(profiles[0]?.connections).toEqual([
+      {
+        id: "direct:remote.test:443",
+        type: "directTcp",
+        endpoint: "remote.test:443",
+        useTls: true,
+        password: "saved-password",
+      },
+    ]);
+  });
+});
+
 describe("resolveActiveHostServerId", () => {
   it("uses the selected host when one is set", () => {
     expect(
@@ -275,5 +313,29 @@ describe("resolveActiveHostServerId", () => {
         orderedHosts: [makeHost("srv_local"), makeHost("srv_remote")],
       }),
     ).toBe("srv_local");
+  });
+});
+
+describe("normalizeStoredHostProfile owner", () => {
+  const stored = (extra: Record<string, unknown>) => ({
+    serverId: "srv_a",
+    label: "paseo-worker-01",
+    connections: [
+      { id: "direct:a.test:443", type: "directTcp", endpoint: "a.test:443", useTls: true },
+    ],
+    preferredConnectionId: "direct:a.test:443",
+    ...extra,
+  });
+
+  it("preserves owner across a reload", () => {
+    expect(normalizeStoredHostProfile(stored({ owner: "jialin@meetquinn.ai" }))?.owner).toBe(
+      "jialin@meetquinn.ai",
+    );
+  });
+
+  it("omits a missing, blank, or non-string owner", () => {
+    expect(normalizeStoredHostProfile(stored({}))?.owner).toBeUndefined();
+    expect(normalizeStoredHostProfile(stored({ owner: "  " }))?.owner).toBeUndefined();
+    expect(normalizeStoredHostProfile(stored({ owner: 42 }))?.owner).toBeUndefined();
   });
 });

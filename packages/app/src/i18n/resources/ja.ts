@@ -950,6 +950,7 @@ export const ja: TranslationResources = {
     },
     actions: {
       addProject: "プロジェクトを追加",
+      fleetUsage: "Fleet quota",
       newWorkspace: "新しいワークスペース",
       hosts: "ホスト",
       home: "ホーム",
@@ -2092,6 +2093,13 @@ export const ja: TranslationResources = {
         removeErrorTitle: "エラー",
         removeErrorMessage: "接続を削除できません",
         timeout: "タイムアウト",
+        passwordTitle: "Host password",
+        passwordMessage: "Enter the Paseo password for {{name}}. It stays in this browser.",
+        passwordAuthenticate: "Authenticate",
+        passwordUpdate: "Update password",
+        passwordSave: "Save password",
+        passwordError: "Could not authenticate. Check the password and try again.",
+        managedTitle: "Fleet-managed host",
       },
       pairDevices: {
         title: "デバイスをペアリング",

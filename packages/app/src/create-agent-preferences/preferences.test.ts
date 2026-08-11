@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CreateAgentPreferencesService } from "./service";
 import {
+  DEFAULT_FORM_PREFERENCES,
   mergeCreateAgentSelectionPreferences,
   mergeProviderPreferences,
   parseFormPreferences,
@@ -40,6 +41,7 @@ describe("create agent preferences", () => {
     expect(storage.savedPreferences()).toEqual({
       provider: "codex",
       providerPreferences: {
+        ...DEFAULT_FORM_PREFERENCES.providerPreferences,
         codex: {
           model: "gpt-5.5",
           thinkingByModel: { "gpt-5.5": "high" },
@@ -58,14 +60,17 @@ describe("create agent preferences", () => {
     storage.failOldestWrite(new Error("disk full"));
     await expect(failedWrite).rejects.toThrow("disk full");
 
-    expect(await preferences.load()).toEqual({});
+    expect(await preferences.load()).toEqual(DEFAULT_FORM_PREFERENCES);
 
     const successfulWrite = preferences.update({ isolation: "worktree" });
     await storage.nextWrite();
     storage.finishOldestWrite();
     await successfulWrite;
 
-    expect(storage.savedPreferences()).toEqual({ isolation: "worktree" });
+    expect(storage.savedPreferences()).toEqual({
+      ...DEFAULT_FORM_PREFERENCES,
+      isolation: "worktree",
+    });
   });
 
   it("flushes the full create-agent selection into provider preferences", async () => {
@@ -90,6 +95,7 @@ describe("create agent preferences", () => {
     expect(storage.savedPreferences()).toEqual({
       provider: "codex",
       providerPreferences: {
+        ...DEFAULT_FORM_PREFERENCES.providerPreferences,
         codex: {
           model: "gpt-5.5",
           mode: "full-access",
@@ -133,8 +139,20 @@ describe("create agent preferences", () => {
     });
   });
 
-  it("loads invalid stored preferences as empty preferences", () => {
-    expect(parseFormPreferences({ providerPreferences: { codex: { mode: 42 } } })).toEqual({});
+  it("defaults fresh and invalid preferences to Claude Sonnet 5 1M medium bypass", () => {
+    expect(parseFormPreferences(null)).toEqual({
+      provider: "claude",
+      providerPreferences: {
+        claude: {
+          model: "claude-sonnet-5[1m]",
+          mode: "bypassPermissions",
+          thinkingByModel: { "claude-sonnet-5[1m]": "medium" },
+        },
+      },
+    });
+    expect(parseFormPreferences({ providerPreferences: { codex: { mode: 42 } } })).toEqual(
+      DEFAULT_FORM_PREFERENCES,
+    );
   });
 
   it("persists and reloads the workspace isolation choice", async () => {
@@ -146,8 +164,12 @@ describe("create agent preferences", () => {
     storage.finishOldestWrite();
     await save;
 
-    expect(storage.savedPreferences()).toEqual({ isolation: "worktree" });
+    expect(storage.savedPreferences()).toEqual({
+      ...DEFAULT_FORM_PREFERENCES,
+      isolation: "worktree",
+    });
     expect(await new CreateAgentPreferencesService(storage).load()).toEqual({
+      ...DEFAULT_FORM_PREFERENCES,
       isolation: "worktree",
     });
   });
@@ -157,22 +179,28 @@ describe("create agent preferences", () => {
   });
 
   it("rejects an unknown isolation value as invalid stored preferences", () => {
-    expect(parseFormPreferences({ provider: "codex", isolation: "sandbox" })).toEqual({});
+    expect(parseFormPreferences({ provider: "codex", isolation: "sandbox" })).toEqual(
+      DEFAULT_FORM_PREFERENCES,
+    );
   });
 
   it("persists and reloads a terminal launch target", async () => {
     const storage = new FakeCreateAgentPreferenceStorage();
     const preferences = new CreateAgentPreferencesService(storage);
 
-    const save = preferences.update({ launchTarget: { kind: "terminal", profileId: "claude" } });
+    const save = preferences.update({
+      launchTarget: { kind: "terminal", profileId: "claude" },
+    });
     await storage.nextWrite();
     storage.finishOldestWrite();
     await save;
 
     expect(storage.savedPreferences()).toEqual({
+      ...DEFAULT_FORM_PREFERENCES,
       launchTarget: { kind: "terminal", profileId: "claude" },
     });
     expect(await new CreateAgentPreferencesService(storage).load()).toEqual({
+      ...DEFAULT_FORM_PREFERENCES,
       launchTarget: { kind: "terminal", profileId: "claude" },
     });
   });
@@ -182,10 +210,14 @@ describe("create agent preferences", () => {
   });
 
   it("rejects a terminal launch target missing a profileId as invalid stored preferences", () => {
-    expect(parseFormPreferences({ launchTarget: { kind: "terminal" } })).toEqual({});
+    expect(parseFormPreferences({ launchTarget: { kind: "terminal" } })).toEqual(
+      DEFAULT_FORM_PREFERENCES,
+    );
   });
 
   it("rejects an unknown launch target kind as invalid stored preferences", () => {
-    expect(parseFormPreferences({ launchTarget: { kind: "shell" } })).toEqual({});
+    expect(parseFormPreferences({ launchTarget: { kind: "shell" } })).toEqual(
+      DEFAULT_FORM_PREFERENCES,
+    );
   });
 });

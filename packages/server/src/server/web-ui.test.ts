@@ -73,6 +73,7 @@ function createApp(options: {
   enabled: boolean;
   distDir: string | null;
   publicDir?: string;
+  fleetManifestPath?: string;
 }): express.Application {
   const app = express();
   app.use(
@@ -81,6 +82,7 @@ function createApp(options: {
       distDir: options.distDir,
       label: "test-label",
       logger,
+      fleetManifestPath: options.fleetManifestPath,
     }),
   );
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
@@ -155,6 +157,24 @@ describe("daemon web UI route module", () => {
     expect(res.body).toContain('"listen":"localhost:');
     expect(res.body).toContain('"useTls":false');
     expect(res.body).toContain('"label":"test-label"');
+  });
+
+  test("serves and injects the fleet manifest instead of the local daemon hint", async () => {
+    const fleetManifestPath = path.join(tempRoot, "fleet.json");
+    await writeFile(fleetManifestPath, JSON.stringify({ version: 1, hosts: [] }));
+    const app = createApp({ enabled: true, distDir, fleetManifestPath });
+
+    const index = await request(app, "GET", "/");
+    expect(index.status).toBe(200);
+    expect(index.body).toContain(
+      'window.__PASEO_FLEET_MANIFEST_URL__="/.well-known/paseo-fleet.json"',
+    );
+    expect(index.body).not.toContain("__PASEO_INITIAL_DAEMON_CONNECTION__");
+
+    const manifest = await request(app, "GET", "/.well-known/paseo-fleet.json");
+    expect(manifest.status).toBe(200);
+    expect(manifest.headers["cache-control"]).toContain("no-store");
+    expect(JSON.parse(manifest.body)).toEqual({ version: 1, hosts: [] });
   });
 
   test("injects hint before closing head tag", async () => {

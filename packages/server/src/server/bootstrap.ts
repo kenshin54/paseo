@@ -493,12 +493,17 @@ async function reconcileManagedProcessLedger(
 }
 
 function mountWebUi(app: express.Application, config: PaseoDaemonConfig, logger: Logger): void {
+  const configuredFleetManifestPath = process.env.PASEO_WEB_UI_FLEET_MANIFEST_PATH;
+  const fleetManifestPath = configuredFleetManifestPath
+    ? path.resolve(config.paseoHome, configuredFleetManifestPath)
+    : null;
   app.use(
     createWebUiMiddleware({
       enabled: config.webUi?.enabled ?? false,
       distDir: config.webUi?.distDir ?? null,
       label: getHostname(),
       logger,
+      fleetManifestPath,
     }),
   );
 }
@@ -818,7 +823,9 @@ export async function createPaseoDaemon(
     workspaceGitService,
     logger,
   });
-  const providerSnapshotLogger = logger.child({ module: "provider-snapshot-manager" });
+  const providerSnapshotLogger = logger.child({
+    module: "provider-snapshot-manager",
+  });
   const providerSnapshotManager = new ProviderSnapshotManager({
     logger: providerSnapshotLogger,
     runtimeSettings: config.agentProviderSettings,
@@ -976,7 +983,9 @@ export async function createPaseoDaemon(
     workspaceRegistry,
     workspaceGitService,
     providerSnapshotManager,
-    readDaemonConfig: () => ({ metadataGeneration: daemonConfigStore.get().metadataGeneration }),
+    readDaemonConfig: () => ({
+      metadataGeneration: daemonConfigStore.get().metadataGeneration,
+    }),
     gitMutation: createGitMutationService({
       workspaceGitService,
       logger,
@@ -1235,7 +1244,9 @@ export async function createPaseoDaemon(
   const persistedRecords = await agentStorage.list();
   logger.info(
     { elapsed: elapsed() },
-    `Agent registry loaded (${persistedRecords.length} record${persistedRecords.length === 1 ? "" : "s"}); agents will initialize on demand`,
+    `Agent registry loaded (${persistedRecords.length} record${
+      persistedRecords.length === 1 ? "" : "s"
+    }); agents will initialize on demand`,
   );
   logger.info(
     "Voice mode configured for agent-scoped resume flow (no dedicated voice assistant provider)",

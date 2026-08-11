@@ -144,10 +144,11 @@ export interface WebUiMiddlewareOptions {
   distDir: string | null;
   label: string;
   logger: Logger;
+  fleetManifestPath?: string | null;
 }
 
 export function createWebUiMiddleware(options: WebUiMiddlewareOptions): RequestHandler {
-  const { enabled, distDir, label, logger } = options;
+  const { enabled, distDir, label, logger, fleetManifestPath = null } = options;
   const childLogger = logger.child({ module: "web-ui" });
 
   if (!enabled || !distDir) {
@@ -175,8 +176,32 @@ export function createWebUiMiddleware(options: WebUiMiddlewareOptions): RequestH
       return;
     }
 
-    serveWebUiFile({ distDir, requestPath: req.path, label, req, res });
+    if (req.path === "/.well-known/paseo-fleet.json" && fleetManifestPath) {
+      serveFleetManifest(res, fleetManifestPath, req.method === "HEAD");
+      return;
+    }
+
+    serveWebUiFile({
+      distDir,
+      requestPath: req.path,
+      label,
+      req,
+      res,
+      fleetManifestUrl: fleetManifestPath ? "/.well-known/paseo-fleet.json" : null,
+    });
   };
+}
+
+function serveFleetManifest(res: Response, manifestPath: string, isHead: boolean): void {
+  try {
+    const body = readFileSync(manifestPath, "utf-8");
+    JSON.parse(body);
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.status(200).send(isHead ? undefined : body);
+  } catch {
+    res.status(503).json({ error: "Fleet manifest unavailable" });
+  }
 }
 
 interface ServeWebUiFileOptions {
@@ -185,10 +210,11 @@ interface ServeWebUiFileOptions {
   label: string;
   req: Parameters<RequestHandler>[0];
   res: Parameters<RequestHandler>[1];
+  fleetManifestUrl: string | null;
 }
 
 function serveWebUiFile(options: ServeWebUiFileOptions): void {
-  const { distDir, requestPath, label, req, res } = options;
+  const { distDir, requestPath, label, req, res, fleetManifestUrl } = options;
 
   const target = resolveTargetFile(distDir, requestPath);
   if (!target) {
@@ -213,7 +239,7 @@ function serveWebUiFile(options: ServeWebUiFileOptions): void {
   }
 
   if (isIndexHtml) {
-    sendIndexHtml(res, finalFile, req, label);
+    sendIndexHtml(res, finalFile, req, label, fleetManifestUrl);
     return;
   }
 
@@ -233,14 +259,28 @@ function sendIndexHtml(
   filePath: string,
   req: Parameters<RequestHandler>[0],
   label: string,
+  fleetManifestUrl: string | null,
 ): void {
   try {
     const html = readFileSync(filePath, "utf-8");
-    const injected = injectConnectionHint(html, req, label);
+    const injected = fleetManifestUrl
+      ? injectFleetManifestUrl(html, fleetManifestUrl)
+      : injectConnectionHint(html, req, label);
     res.status(200).send(injected);
   } catch {
     res.status(500).end();
   }
+}
+
+function injectFleetManifestUrl(html: string, manifestUrl: string): string {
+  const script = `<script>window.__PASEO_FLEET_MANIFEST_URL__=${serializeInlineScriptJson(
+    manifestUrl,
+  )}</script>`;
+  const headClose = /<\/head>/i;
+  if (headClose.test(html)) {
+    return html.replace(headClose, `${script}</head>`);
+  }
+  return script + html;
 }
 
 function serializeInlineScriptJson(value: unknown): string {
@@ -262,7 +302,9 @@ function injectConnectionHint(
     useTls,
     label,
   };
-  const script = `<script>window.__PASEO_INITIAL_DAEMON_CONNECTION__=${serializeInlineScriptJson(hint)}</script>`;
+  const script = `<script>window.__PASEO_INITIAL_DAEMON_CONNECTION__=${serializeInlineScriptJson(
+    hint,
+  )}</script>`;
   const headClose = /<\/head>/i;
   if (headClose.test(html)) {
     return html.replace(headClose, `${script}</head>`);

@@ -949,6 +949,7 @@ export const en = {
     },
     actions: {
       addProject: "Add project",
+      fleetUsage: "Fleet quota",
       newWorkspace: "New workspace",
       hosts: "Hosts",
       home: "Home",
@@ -2084,6 +2085,13 @@ export const en = {
         removeErrorTitle: "Error",
         removeErrorMessage: "Unable to remove connection",
         timeout: "Timeout",
+        passwordTitle: "Host password",
+        passwordMessage: "Enter the Paseo password for {{name}}. It stays in this browser.",
+        passwordAuthenticate: "Authenticate",
+        passwordUpdate: "Update password",
+        passwordSave: "Save password",
+        passwordError: "Could not authenticate. Check the password and try again.",
+        managedTitle: "Fleet-managed host",
       },
       pairDevices: {
         title: "Pair devices",
