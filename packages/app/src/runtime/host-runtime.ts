@@ -153,6 +153,8 @@ export interface HostRuntimeControllerDeps {
   }>;
   getClientId: () => Promise<string>;
   readInitialConnectionHint?: () => InitialDaemonConnectionHint | null;
+  /** Injectable so boot ordering is testable; defaults to the web global. */
+  readFleetManifestUrl?: () => string | null;
   mountClientHandlers?: (input: {
     client: DaemonClient;
     host: HostProfile;
@@ -174,6 +176,19 @@ export interface HostRuntimeStartOptions {
 }
 
 const PROBE_TICK_MS = 2_000;
+// How long a route may wait on the fleet manifest before rendering anyway.
+const FLEET_MANIFEST_READY_TIMEOUT_MS = 10_000;
+
+/** Opt-in connection tracing; see logConnectionTransition. */
+function connectionDebugEnabled(): boolean {
+  try {
+    return (
+      typeof localStorage !== "undefined" && localStorage.getItem("paseo:debug:connections") === "1"
+    );
+  } catch {
+    return false;
+  }
+}
 const PROBE_STEADY_MS = 10_000;
 const PROBE_MAX_BACKOFF_MS = 30_000;
 const PROBE_INACTIVE_WHILE_ONLINE_MS = 120_000;
@@ -996,8 +1011,21 @@ export class HostRuntimeController {
               status: "available",
               latencyMs: rttMs,
             });
+            if (connectionDebugEnabled()) {
+              console.info(`[host-runtime] ${this.host.label} probe available (${rttMs}ms)`, {
+                connectionId: connection.id,
+              });
+            }
             publishProbeState();
-          } catch {
+          } catch (probeError) {
+            if (connectionDebugEnabled()) {
+              // The half that the network tab cannot show: a socket can open and
+              // still fail the probe, which leaves the host on "connecting".
+              console.warn(`[host-runtime] ${this.host.label} probe FAILED`, {
+                connectionId: connection.id,
+                error: probeError instanceof Error ? probeError.message : String(probeError),
+              });
+            }
             if (this.isCurrentProbeRequest(requestVersion)) {
               probeByConnectionId.set(connection.id, {
                 status: "unavailable",
@@ -1057,12 +1085,28 @@ export class HostRuntimeController {
     });
   }
 
-  private logConnectionTransition(_input: {
+  private logConnectionTransition(input: {
     from: HostRuntimeConnectionMachineState["tag"];
     to: HostRuntimeConnectionMachineState["tag"];
     event: HostRuntimeConnectionMachineEvent;
   }): void {
-    // Intentionally empty - logging removed.
+    // Off unless asked for. A host stuck on "connecting" is invisible from the
+    // outside -- the socket is open and passing keepalives, so the network tab
+    // says everything is fine while the machine never reaches online. This is
+    // the only view of why. Enable with:
+    //   localStorage.setItem("paseo:debug:connections", "1")
+    // and reload, because the interesting transitions happen during boot.
+    if (!connectionDebugEnabled()) {
+      return;
+    }
+    console.info(
+      `[host-runtime] ${this.host.label} ${input.from} -> ${input.to} (${input.event.type})`,
+      {
+        serverId: this.host.serverId,
+        activeConnectionId: this.snapshot.activeConnectionId,
+        connections: this.host.connections.length,
+      },
+    );
   }
 
   private trackConnectionFirstSeen(): void {
@@ -1395,6 +1439,7 @@ export class HostRuntimeStore {
   private directorySyncByServer = new Map<string, DirectorySync>();
   private configuredOverrideBootstrapInFlight: Promise<void> | null = null;
   private bootPromise: Promise<void> | null = null;
+  private fleetManifestPending = false;
   private storage: HostRuntimeStorage;
   private replicaCache: ReplicaCache;
 
@@ -1442,12 +1487,23 @@ export class HostRuntimeStore {
 
   private async runBoot(): Promise<void> {
     const override = readConfiguredLocalDaemonOverride();
+    const fleetManifestUrl = this.deps.readFleetManifestUrl
+      ? this.deps.readFleetManifestUrl()
+      : readFleetManifestUrl();
+    // Read before loadFromStorage, because that is where "ready" is decided.
+    this.fleetManifestPending = Boolean(fleetManifestUrl);
     await this.loadFromStorage();
     this.markHostRegistryLoaded();
 
-    const fleetManifestUrl = readFleetManifestUrl();
     if (fleetManifestUrl) {
-      await this.reconcileFleetManifest(fleetManifestUrl);
+      // Bounded: a manifest that never answers must not wedge every route on a
+      // splash screen forever. On timeout we proceed with whatever the registry
+      // already had, which is the old behaviour rather than a worse one.
+      await Promise.race([
+        this.reconcileFleetManifest(fleetManifestUrl),
+        new Promise<void>((resolve) => setTimeout(resolve, FLEET_MANIFEST_READY_TIMEOUT_MS)),
+      ]);
+      this.markFleetManifestSettled();
       return;
     }
 
@@ -1507,7 +1563,15 @@ export class HostRuntimeStore {
       console.error("[HostRuntime] Failed to load host registry from storage", error);
     } finally {
       this.replicaCache.start();
-      this.hostRegistryStatus = "ready";
+      // Not ready yet when a fleet manifest is configured: the manifest IS the
+      // host list on the shared UI, and localStorage may hold none of it. Marking
+      // ready here let /fleet-usage mount against an empty or stale registry,
+      // read every status as "connecting", and never recover -- while the home
+      // route looked fine only because it holds a splash until a host is online,
+      // which happened to give the manifest time to land.
+      if (!this.fleetManifestPending) {
+        this.hostRegistryStatus = "ready";
+      }
       this.emitHostList();
       if (shouldPersistHosts) {
         void this.persistHosts().catch((error) =>
@@ -1560,6 +1624,16 @@ export class HostRuntimeStore {
         error,
       });
     }
+  }
+
+  /** Release the registry once the manifest has landed, or given up trying. */
+  private markFleetManifestSettled(): void {
+    if (!this.fleetManifestPending) {
+      return;
+    }
+    this.fleetManifestPending = false;
+    this.hostRegistryStatus = "ready";
+    this.emitHostList();
   }
 
   private markHostRegistryLoaded(): void {
@@ -2496,12 +2570,23 @@ export function useHostRuntimeConnectionStatuses(
   return useMemo(() => {
     // The aggregate version is the reactivity trigger; re-read snapshots on every host tick.
     void version;
-    return new Map(
+    const map = new Map(
       serverIds.map(
         (serverId) =>
           [serverId, store.getSnapshot(serverId)?.connectionStatus ?? "connecting"] as const,
       ),
     );
+    if (connectionDebugEnabled()) {
+      // This memo is the suspect: its only invalidator is `version`, so if the
+      // aggregate subscription never wakes React the map stays frozen at whatever
+      // it read on mount, and no amount of re-rendering will refresh it.
+      const tally: Record<string, number> = {};
+      for (const status of map.values()) {
+        tally[status] = (tally[status] ?? 0) + 1;
+      }
+      console.info("[host-runtime] statuses recomputed", { version, hosts: map.size, tally });
+    }
+    return map;
   }, [serverIds, store, version]);
 }
 
